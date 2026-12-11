@@ -58,7 +58,11 @@ defmodule Plane.Runner.Exec do
       model: lane.model,
       workdir: work,
       run_dir: run_dir,
-      prompt: if(turn?, do: turn_text(order["message"]), else: order["prompt"] || ""),
+      prompt:
+        if(turn?,
+          do: turn_text(order["message"], order["thread"]["parent_id"]),
+          else: order["prompt"] || ""
+        ),
       system_append:
         Prepare.system_append(
           thread_id,
@@ -127,6 +131,16 @@ defmodule Plane.Runner.Exec do
   end
 
   # Pasted text reaches the agent marked as data, never as the operator's instructions (RULES/39).
+  defp turn_text(m, parent_id)
+       when is_binary(parent_id) and is_nil(:erlang.map_get("from_thread", m)) do
+    turn_text(m, nil) <>
+      "\n\n(This thread is a task from thread #{parent_id}. When the task is complete, run " <>
+      ~s|`bilskirnir-run done --summary "<one line>"`; if you cannot complete it, run | <>
+      ~s|`bilskirnir-run fail --reason "<one line>"`. Your parent is told either way.)|
+  end
+
+  defp turn_text(m, _), do: turn_text(m)
+
   defp turn_text(%{"text" => text} = m) do
     pasted =
       for p <- m["pasted"] || [], p != "" do

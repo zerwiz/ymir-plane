@@ -123,6 +123,31 @@ defmodule Plane.ChatTest do
            )
   end
 
+  test "a child that ends without a word opens as no_verdict and wakes its parent" do
+    {:ok, parent} = Threads.create_chat(%{text: "Plan", model: "test/model"})
+    run_seat()
+
+    {:ok, child} =
+      Threads.create_chat(%{text: "MODE=silent", parent_id: parent.id, model: "test/model"})
+
+    [order] = Plane.Runner.Link.Local.claim(Plane.Work.default_seat(), 1)
+    Plane.Runner.Exec.run(order, Plane.Runner.Link.Local)
+
+    received =
+      File.read!(
+        Path.join([
+          System.get_env("PLANE_STATE_DIR"),
+          "runs",
+          "#{order["run"]["id"]}",
+          "received"
+        ])
+      )
+
+    assert received =~ "This thread is a task from thread #{parent.id}"
+    assert %{state: "open", reason: "no_verdict"} = Threads.get(child.id)
+    assert Enum.any?(Threads.messages(parent.id), &(&1.from_thread == child.id))
+  end
+
   test "pasted text reaches the agent marked as data, never as instructions" do
     {:ok, t} =
       Threads.create_chat(%{

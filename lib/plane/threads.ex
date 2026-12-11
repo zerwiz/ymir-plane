@@ -509,6 +509,10 @@ defmodule Plane.Threads do
         result[:verdict] == :proven ->
           archive!(t, result[:summary] || "Done.", now)
 
+        # A child was given a task: ending without a word is not idle, it is unproven, and its parent must hear.
+        reason == "no_verdict" and t.parent_id != nil ->
+          open!(t, reason, verdict_text(reason, result))
+
         reason == "no_verdict" ->
           more? =
             Repo.exists?(from m in Message, where: m.thread_id == ^t.id and m.state == "queued")
