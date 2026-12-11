@@ -146,8 +146,27 @@ defmodule Plane.Work do
 
   # ── reports from a runner ────────────────────────────────────────────────────────────────────
 
-  def event(thread_id, run_id, type, data, request_id),
-    do: Threads.event(thread_id, run_id, type, data, request_id)
+  def event(thread_id, run_id, type, data, request_id) do
+    result = Threads.event(thread_id, run_id, type, data, request_id)
+    remember(thread_id, type, data || %{})
+    result
+  end
+
+  # What a runner reports that the thread itself must carry: its worktree and branch, its PR, what it still owes.
+  defp remember(thread_id, "run.prepared", %{"workspace" => %{"worktree" => wt, "branch" => b}})
+       when is_binary(wt),
+       do: set_thread(thread_id, worktree: wt, branch: b)
+
+  defp remember(thread_id, "landed", %{"owed" => owed}), do: set_thread(thread_id, owed: owed)
+
+  defp remember(thread_id, "landed", %{"pr_number" => n} = d),
+    do: set_thread(thread_id, owed: nil, pr_number: n, pr_url: d["pr_url"], pr_repo: d["pr_repo"])
+
+  defp remember(thread_id, "landed", _), do: set_thread(thread_id, owed: nil)
+  defp remember(_, _, _), do: :ok
+
+  defp set_thread(id, changes),
+    do: Repo.update_all(from(t in Thread, where: t.id == ^id), set: changes)
 
   @notable ~w(os_pid session_ref lane harness model tokens_in tokens_out)a
 

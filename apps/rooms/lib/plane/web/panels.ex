@@ -22,7 +22,7 @@ defmodule Plane.Web.Panels do
         changes(conn, t)
 
       panel == "pr" ->
-        V1.ok(conn, %{state: "none", owed: nil})
+        pr(conn, t)
 
       panel in ["screen", "preview"] ->
         V1.ok(conn, %{available: false, url: nil, why: "this thread has no #{panel}"})
@@ -34,6 +34,79 @@ defmodule Plane.Web.Panels do
           "not_built",
           "The #{panel} panel is not built in the plane yet (plan 259 §15.10)."
         )
+    end
+  end
+
+  # The thread's pull request, read live from the forge (plan 410: landed, not just finished).
+  defp pr(conn, %{pr_number: nil} = t), do: V1.ok(conn, %{state: "none", owed: t.owed})
+
+  defp pr(conn, t) do
+    gh = System.get_env("PLANE_GH_BIN") || "gh"
+
+    fields =
+      "number,url,title,state,isDraft,headRefName,baseRefName,statusCheckRollup,mergedAt,mergedBy"
+
+    args =
+      ["pr", "view", Integer.to_string(t.pr_number), "--json", fields] ++
+        if(t.pr_repo, do: ["-R", t.pr_repo], else: [])
+
+    case System.cmd(gh, args, stderr_to_stdout: true) do
+      {out, 0} ->
+        p = Jason.decode!(out)
+
+        state =
+          cond do
+            p["mergedAt"] -> "merged"
+            p["isDraft"] -> "draft"
+            true -> String.downcase(p["state"] || "open")
+          end
+
+        checks =
+          for c <- p["statusCheckRollup"] || [] do
+            %{
+              name: c["name"] || c["context"],
+              state: check_state(c),
+              url: c["detailsUrl"] || c["targetUrl"]
+            }
+          end
+
+        V1.ok(conn, %{
+          number: p["number"],
+          url: p["url"],
+          title: p["title"],
+          state: state,
+          head: p["headRefName"],
+          base: p["baseRefName"],
+          checks: checks,
+          verdict: nil,
+          sealed: state == "merged",
+          seal: %{road: nil, by: get_in(p, ["mergedBy", "login"]), at: p["mergedAt"]},
+          owed: t.owed
+        })
+
+      {out, _} ->
+        V1.err(
+          conn,
+          503,
+          "forge_unread",
+          "The pull request could not be read: " <> String.slice(String.trim(out), 0, 200)
+        )
+    end
+  rescue
+    e ->
+      V1.err(
+        conn,
+        503,
+        "forge_unread",
+        "The pull request could not be read: " <> Exception.message(e)
+      )
+  end
+
+  defp check_state(c) do
+    case String.upcase(to_string(c["conclusion"] || c["state"] || "")) do
+      s when s in ["SUCCESS", "NEUTRAL", "SKIPPED"] -> "passing"
+      s when s in ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"] -> "failing"
+      _ -> "pending"
     end
   end
 

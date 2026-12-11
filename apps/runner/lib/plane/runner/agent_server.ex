@@ -173,7 +173,7 @@ defmodule Plane.Runner.AgentServer do
         %{verdict: :failed, reason: :agent_reported, detail: elem(verdict, 1)}
 
       true ->
-        proofs = Proofs.check(s.writer_def, s.record_before, s.tool_texts)
+        proofs = Proofs.check(s.writer_def, s.record_before, s.tool_texts) ++ landed(s)
 
         for {name, ok, detail} <- proofs,
             do:
@@ -200,6 +200,39 @@ defmodule Plane.Runner.AgentServer do
     end
     |> Map.put(:exit_code, 0)
   end
+
+  # Work in a worktree is done only when it has landed (plan 410): the plane's own proof, on the artifact.
+  defp landed(%{worktree: wt} = s) when is_binary(wt) do
+    case Plane.Runner.Landed.check(wt) do
+      {:ok, info} ->
+        s.link.event(
+          s.run.thread_id,
+          s.run.id,
+          "landed",
+          Map.put(info, "summary", landed_line(info)),
+          "r#{s.run.id}-landed"
+        )
+
+        [{"landed", true, landed_line(info)}]
+
+      {:owed, what, detail} ->
+        s.link.event(
+          s.run.thread_id,
+          s.run.id,
+          "landed",
+          %{"owed" => what, "detail" => detail, "summary" => "owed: #{what} — #{detail}"},
+          "r#{s.run.id}-landed"
+        )
+
+        [{"landed", false, "owed: #{what} — #{detail}"}]
+    end
+  end
+
+  defp landed(_), do: []
+
+  defp landed_line(%{"state" => "nothing"}), do: "nothing changed; nothing to land"
+  defp landed_line(%{"pr_url" => url, "pr_state" => st}), do: "landed in #{url} (#{st})"
+  defp landed_line(_), do: "landed"
 
   defp read_verdict(dir) do
     case File.read(Path.join(dir, "verdict")) do

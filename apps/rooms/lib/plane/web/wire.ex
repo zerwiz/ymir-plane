@@ -134,7 +134,8 @@ defmodule Plane.Web.Wire do
       children: Repo.aggregate(from(c in Thread, where: c.parent_id == ^t.id), :count),
       seat: t.seat,
       branch: t.branch,
-      pr: nil,
+      pr: t.pr_number && %{number: t.pr_number, url: t.pr_url, repo: t.pr_repo},
+      owed: t.owed,
       queued:
         Repo.aggregate(
           from(m in Message, where: m.thread_id == ^t.id and m.state == "queued"),
@@ -219,7 +220,11 @@ defmodule Plane.Web.Wire do
     "retry.scheduled" => "state.changed",
     "slot.missed" => "state.changed",
     "child.started" => "state.changed",
-    "child.finished" => "state.changed"
+    "child.finished" => "state.changed",
+    "landed" => "proof.result",
+    "arm.lost" => "state.changed",
+    "arm.seated" => "state.changed",
+    "arm.back" => "state.changed"
   }
 
   def event(%Event{} = e) do

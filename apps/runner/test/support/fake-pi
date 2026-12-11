@@ -17,6 +17,10 @@ case "$mode" in
   commit)
     printf 'from the plane\n' > made-by-run.txt && git add made-by-run.txt && git -c user.name=t -c user.email=t@example.org commit -qm "run" \
       && bilskirnir-run done --summary "committed on $(git branch --show-current)" >/dev/null ;;
+  push)
+    printf 'from the plane\n' > made-by-run.txt && git add made-by-run.txt && git -c user.name=t -c user.email=t@example.org commit -qm "run" \
+      && git push -q origin HEAD 2>/dev/null && bilskirnir-run done --summary "pushed" >/dev/null ;;
+  dirty) printf 'left behind\n' > loose.txt; bilskirnir-run done --summary "claims done" >/dev/null ;;
   retried)
     ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"Request timed out.","usage":{"input":1,"output":0}}}'
     ev '{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":10,"errorMessage":"Request timed out."}'

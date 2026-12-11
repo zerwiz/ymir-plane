@@ -45,6 +45,10 @@ defmodule Plane.Threads.Thread do
     field :session_ref, :string
     field :branch, :string
     field :worktree, :string
+    field :pr_repo, :string
+    field :pr_number, :integer
+    field :pr_url, :string
+    field :owed, :string
     timestamps()
   end
 

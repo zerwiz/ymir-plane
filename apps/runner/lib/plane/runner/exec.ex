@@ -113,6 +113,7 @@ defmodule Plane.Runner.Exec do
       timeout_s: d.timeout_s,
       writer_def: d.writer_def,
       record_before: record_before,
+      worktree: note["worktree"],
       env: %{
         "PATH" => Prepare.path_env(run_dir),
         "PLANE_RUN_DIR" => run_dir,
