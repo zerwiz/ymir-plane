@@ -502,7 +502,18 @@ defmodule Plane.Threads do
 
     t = Repo.get!(Thread, run.thread_id)
 
-    event(t.id, run.id, "verdict", %{"verdict" => to_string(result[:verdict]), "reason" => reason})
+    # A conversation's turn that simply ended is not a failure; say so on the record.
+    word =
+      if reason == "no_verdict" and is_nil(t.parent_id),
+        do: "turn_ended",
+        else: to_string(result[:verdict])
+
+    event(t.id, run.id, "verdict", %{
+      "verdict" => word,
+      "reason" => if(word == "turn_ended", do: nil, else: reason),
+      "summary" =>
+        if(word == "turn_ended", do: "the turn ended", else: "verdict: #{word} (#{reason})")
+    })
 
     t =
       cond do
