@@ -91,6 +91,11 @@ defmodule Plane.AgentRunsTest do
     assert Enum.count(Threads.events(t.id), &(&1.type == "proof.result" and &1.data["ok"])) == 2
   end
 
+  test "the agent's own fail outranks a provider error that came after it", %{home: home} do
+    t = agent_room(home, "gaveup", "failthenerror")
+    assert {t.state, t.reason} == {"open", "agent_reported"}
+  end
+
   test "a provider at its limit opens as lane_limit after its retries", %{home: home} do
     t = agent_room(home, "limited", "limit")
     assert {t.state, t.reason} == {"open", "lane_limit"}
@@ -130,7 +135,8 @@ defmodule Plane.AgentRunsTest do
   end
 
   @tag :bwrap
-  test "inside bwrap the real home is hidden: a write there lands in scratch, a secret cannot be read", %{home: home} do
+  test "inside bwrap the real home is hidden: a write there lands in scratch, a secret cannot be read",
+       %{home: home} do
     if System.find_executable("bwrap") == nil, do: flunk("bwrap is not installed")
     Application.put_env(:ymir_plane, :sandbox, :bwrap)
     # The probes live in the real home, where a run must not reach.

@@ -15,6 +15,7 @@ defmodule Plane.Harness.Pi do
 
     [bin, "--mode", "rpc", "--no-extensions", "--no-prompt-templates", "--no-themes"] ++
       model_args(ctx.model) ++
+      if(ctx[:context_files] == true, do: [], else: ["--no-context-files"]) ++
       session_args(ctx[:session_dir]) ++
       Enum.flat_map(ctx[:skills] || [], &["--skill", &1]) ++
       if(ctx[:system_append] not in [nil, ""],

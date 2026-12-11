@@ -153,6 +153,10 @@ defmodule Plane.Runner.AgentServer do
     verdict = read_verdict(s.run_dir)
 
     cond do
+      # The agent's own failure is the truest word about the work, even when the provider failed after it.
+      verdict != nil and elem(verdict, 0) == "fail" ->
+        %{verdict: :failed, reason: :agent_reported, detail: elem(verdict, 1)}
+
       match?({:limit, _}, s.error) ->
         %{verdict: :failed, reason: :lane_limit, detail: elem(s.error, 1)}
 

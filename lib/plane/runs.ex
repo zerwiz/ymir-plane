@@ -59,7 +59,8 @@ defmodule Plane.Runs do
           prompt: Prepare.prompt(d),
           system_append: Prepare.system_append(t.id),
           skills: Enum.map(d.skills, &Path.join([run_dir, "skills", &1])),
-          session_dir: nil
+          session_dir: nil,
+          context_files: d.context_files
         }
 
         rw =
