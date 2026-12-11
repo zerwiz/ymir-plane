@@ -1,0 +1,25 @@
+# ymir-plane.service — rendered by bin/plane/install.sh. Do not edit the rendered copy; change this template.
+[Unit]
+Description=ymir-plane: rooms, threads and proven runs
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=__ENV_FILE__
+Environment=RELEASE_TMP=%t/ymir-plane
+Environment=PLANE_HOME=__PLANE_HOME__
+ExecStartPre=__CURRENT__/bin/ymir_plane eval "Plane.Release.migrate()"
+ExecStart=__CURRENT__/bin/ymir_plane start
+# The BEAM stops cleanly on SIGTERM; children in the service's cgroup go with it.
+KillMode=mixed
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+MemoryHigh=__MEMORY_HIGH__
+MemoryMax=__MEMORY_MAX__
+Nice=5
+
+[Install]
+WantedBy=default.target
