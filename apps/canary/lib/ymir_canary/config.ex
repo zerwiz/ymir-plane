@@ -26,9 +26,15 @@ defmodule YmirCanary.Config do
     remember_alert: true
   ]
 
+  @doc """
+  The Ymir tree whose doors the canary drives: `YMIR_CANARY_ROOT` (Ymir's shim sets it to its own tree), else the
+  pinned runtime. Since the canary moved into the plane (plan 259 §15.16) the tree it lives in is not Ymir.
+  """
+  def default_root, do: env("YMIR_CANARY_ROOT") || Path.join(System.user_home!(), "ymir-runtime")
+
   @doc "Read this seat's configuration. `over` wins over everything (used by tests)."
   def load(over \\ []) do
-    root = over[:root] || env("YMIR_CANARY_ROOT") || Path.expand("../../../..", __DIR__)
+    root = over[:root] || default_root()
     state = over[:state] || env("YMIR_STATE_DIR") || state_shelf(root)
     machine = over[:machine] || env("YMIR_CANARY_MACHINE") || hostname()
     fleet = fleet(env("YMIR_FLEET_REGISTRY") || Path.expand("../hodd/data/fleet.json", state))
@@ -40,12 +46,12 @@ defmodule YmirCanary.Config do
     gimle =
       env("YMIR_CANARY_GIMLE") ||
         cond do
-          here? -> Path.expand("~/gimle/desk/data")
+          here? -> Path.join(System.user_home!(), "gimle/desk/data")
           row["user"] && row["tailnet"] -> "ssh:#{row["user"]}@#{row["tailnet"]}:gimle/desk/data"
           true -> nil
         end
 
-    project = env("YMIR_CANARY_PROJECT") || Path.expand("~/ymir")
+    project = env("YMIR_CANARY_PROJECT") || Path.join(System.user_home!(), "ymir")
     # the helm's own road: only the project clone's door knows its clone as Ymir and seats through the
     # engine. From the pin or a worktree the same clone reads "unregistered" and takes the old road.
     clone_door = Path.join(project, "bin/agents/eindri-start.sh")

@@ -5,6 +5,8 @@ kind: service
 ports: [3897]                  # /health and the API, loopback only
 units: [ymir-plane.service]    # a systemd user unit, rendered by bin/plane/install.sh from deploy/ymir-plane.service.in
 launch: bin/plane/install.sh install
+install: install.sh            # the app contract: Ymir's bin/apps/apps.sh exports a release and runs it
+apps: [plane, rooms, runner, canary]   # the canary runs as `mix canary` in apps/canary (Ymir's bin/canary/canary.sh)
 state_dir: ${XDG_DATA_HOME:-~/.local/share}/ymir-plane
 config_dir: ${XDG_CONFIG_HOME:-~/.config}/ymir-plane
 # Measured 2026-12-11 on a dev seat, idle, two schedulers, PostgreSQL shared with the machine:
