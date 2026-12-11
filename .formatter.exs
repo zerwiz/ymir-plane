@@ -1,4 +1,4 @@
 [
-  import_deps: [:ecto, :ecto_sql, :plug],
-  inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}", "priv/*/migrations/*.exs"]
+  inputs: ["mix.exs", "config/*.exs"],
+  subdirectories: ["apps/*"]
 ]

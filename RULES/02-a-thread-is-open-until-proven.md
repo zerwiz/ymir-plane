@@ -13,7 +13,7 @@ means "done, and shown to be done".
 
 ## How it is kept
 
-- The thread's state machine (`lib/plane/threads.ex`) is the only code that archives, and it archives only on a
+- The thread's state machine (`apps/rooms/lib/plane/threads.ex`) is the only code that archives, and it archives only on a
   verdict of `:proven`.
 - Every reason a thread stays open has a name (`plane_restart`, `crash`, `no_verdict`, `proof_failed`, …), and a test
   proves each one.
@@ -22,3 +22,4 @@ means "done, and shown to be done".
 ## CHANGE LOG
 
 - **2026-12-11** — written with the first code (Ymir's plan 259 §7).
+- **2026-12-12** — the path of the state machine updated for the umbrella (`apps/rooms/`); the rule is unchanged.

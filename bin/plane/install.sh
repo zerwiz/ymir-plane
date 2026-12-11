@@ -49,7 +49,7 @@ port() { awk -F= '/^PLANE_PORT=/{print $2}' "$PLANE_ENV_FILE" 2>/dev/null | tail
 build() {
   local sha dest tmp
   sha="$(git -C "$ROOT" rev-parse --short=12 HEAD)"
-  git -C "$ROOT" diff --quiet HEAD -- lib config mix.exs mix.lock priv rel || die "the tree has uncommitted changes; a release builds a commit"
+  git -C "$ROOT" diff --quiet HEAD -- apps config mix.exs mix.lock rel || die "the tree has uncommitted changes; a release builds a commit"
   dest="$PLANE_HOME/releases/$sha"
   if [ -x "$dest/bin/ymir_plane" ]; then say "release $sha is already built"; printf '%s\n' "$sha" > "$PLANE_HOME/.last-build"; return 0; fi
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
