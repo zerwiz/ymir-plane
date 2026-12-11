@@ -13,3 +13,4 @@ config :ymir_plane, Oban,
 config :logger, :default_formatter, format: "$time $metadata[$level] $message\n"
 
 import_config "#{config_env()}.exs"
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase

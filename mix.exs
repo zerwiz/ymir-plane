@@ -36,7 +36,10 @@ defmodule Plane.MixProject do
       {:bandit, "~> 1.6"},
       {:plug, "~> 1.16"},
       {:jason, "~> 1.4"},
-      {:phoenix_pubsub, "~> 2.1"}
+      {:phoenix_pubsub, "~> 2.1"},
+      {:crontab, "~> 1.1"},
+      {:tz, "~> 0.28"},
+      {:yaml_elixir, "~> 2.11"}
     ]
   end
 

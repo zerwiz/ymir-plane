@@ -12,11 +12,26 @@ defmodule Plane.Application do
     children =
       [
         Plane.Repo,
-        {Phoenix.PubSub, name: Plane.PubSub},
-        {Oban, Application.fetch_env!(:ymir_plane, Oban)}
-      ] ++ http_children()
+        {Phoenix.PubSub, name: Plane.PubSub}
+      ] ++
+        workers(:boot, [Plane.Boot]) ++
+        [
+          Plane.Runs.Supervisor,
+          {Oban, Application.fetch_env!(:ymir_plane, Oban)}
+        ] ++
+        workers(:loops, [Plane.Rooms.Loader, Plane.Scheduler]) ++
+        http_children()
+
+    Application.put_env(:ymir_plane, :health_extra, &Plane.Web.Api.health_extra/0)
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Plane.Supervisor)
+  end
+
+  # The boot sweep and the loops are off in tests, which drive them by hand.
+  defp workers(key, children) do
+    if Keyword.get(Application.get_env(:ymir_plane, :workers, []), key, true),
+      do: children,
+      else: []
   end
 
   defp http_children do

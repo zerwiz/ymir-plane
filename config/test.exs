@@ -10,3 +10,5 @@ config :ymir_plane, Plane.Repo,
 config :ymir_plane, Oban, testing: :manual
 config :ymir_plane, :http, enabled: false
 config :logger, level: :warning
+config :ymir_plane, :workers, boot: false, loops: false
+config :ymir_plane, :process_mode, :group
