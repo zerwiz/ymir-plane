@@ -57,14 +57,35 @@ Anything else leaves it **open, with its reason** and two lines: what failed, an
 
 Three failed runs in a row pause the room. A later success never closes an earlier failure: retry it or dismiss it.
 
-## The API (loopback)
+## The API
+
+`/health` and `/api/v1`, the contract Gimlé's rooms surface reads (zerwiz/gimle `docs/reference/bilskirnir-plane-api.md`).
+Errors are `{"ok": false, "error": {"code", "message"}}`. Every write may carry `"request_id"`: sent twice, it is done
+once and answers the same receipt. `X-Bilskirnir-Actor` names who acted. With `PLANE_API_TOKEN` set, every route needs
+`Authorization: Bearer <token>`.
 
 ```text
-GET  /rooms                    GET  /rooms/:id              GET /rooms/:id/audit?from=<iso>&to=<iso>
-POST /rooms/:id/run            POST /rooms/:id/pause        POST /rooms/:id/resume     POST /rooms/reload
-GET  /threads?room=&state=     GET  /threads/:id[?after=<seq>]
-POST /threads/:id/retry        POST /threads/:id/dismiss {"by": "<who>"}
+GET  /api/v1/rooms           GET /api/v1/rooms/:id         GET /api/v1/rooms/:id/audit?from=&to=
+POST /api/v1/rooms/:id/run   POST /api/v1/rooms/:id/pause  POST /api/v1/rooms/:id/resume   POST /api/v1/rooms/reload
+GET  /api/v1/threads?q=&state=&room=&parent=&hidden=1      GET /api/v1/threads/:id     GET /api/v1/threads/:id/events?after=
+POST /api/v1/threads {"text", "model", "seat", "project", "parent_id", "pasted"}         a chat, or a child
+POST /api/v1/threads/:id/messages {"text", "pasted"}       POST /api/v1/threads/:id/queue/:msg/edit|cancel
+POST /api/v1/threads/:id/retry|dismiss|archive|pin|unpin|hide|unhide|settings
+GET  /api/v1/needs           GET /api/v1/projects          GET /api/v1/threads/:id/changes|pr|files|terminal|screen|preview
 ```
+
+## Seats and runners
+
+The plane holds the one record. Agent work is placed on a seat, and that seat's runner runs it:
+
+```bash
+# on another machine, the runner only (no database), talking to the plane over the tailnet
+PLANE_ROLE=runner PLANE_SEAT=<this seat> PLANE_URL=<the plane's tailnet door> \
+PLANE_RUNNER_TOKEN_FILE=<this seat's token file> bin/ymir_plane start
+```
+
+A runner writes its reports to an outbox on disk and sends them when the plane answers, so a laptop that loses the
+road keeps working and loses nothing. `PLANE_RUNNER_SLOTS` (default 2) caps its live runs.
 
 ## Agent rooms
 
