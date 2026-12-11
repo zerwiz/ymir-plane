@@ -122,3 +122,9 @@ proof:
 Settings for the runner (in `plane.env`): `PLANE_PI_BIN` (the real pi, not a wrapper), `PLANE_PATH` (what the run's
 PATH ends with), `PLANE_SANDBOX` (`none` to turn the walls off), `PLANE_SANDBOX_RO` (folders the harness needs to
 read), `PLANE_YMIR_RUNTIME` (where Ymir's catalogue and project road live).
+
+## The arm keeper (plan 392 step 1)
+
+`PLANE_ARM=watch` or `supervise` in `plane.env` (default `off`). Every minute the plane asks Ymir's
+`bin/seat/arm-seat.sh status`; in `supervise` a lost arm is seated again with `arm-seat.sh ensure`. A loss it mended
+is an archived thread that names it; a loss that stays is an open thread and one alert; its return is said once.

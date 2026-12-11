@@ -248,6 +248,7 @@ defmodule Plane.Threads do
   @doc "Retry an open thread: a new run in the same thread."
   def retry(thread_id, who \\ "operator") do
     with %Thread{state: "open"} = t <- get(thread_id) || {:error, :not_found},
+         false <- system?(t) && :system,
          false <- t.room_id != nil and active_other?(t) do
       {:ok, t} = t |> Ecto.Changeset.change(state: "queued", not_before: nil) |> Repo.update()
 
@@ -279,6 +280,7 @@ defmodule Plane.Threads do
       {:ok, t}
     else
       %Thread{state: s} -> {:error, {:not_open, s}}
+      :system -> {:error, :system}
       true -> {:error, :busy}
       e -> e
     end
@@ -426,6 +428,9 @@ defmodule Plane.Threads do
       t.room_id != nil and t.trigger != "chat" ->
         {:error, :not_now}
 
+      system?(t) ->
+        {:error, :not_now}
+
       true ->
         m =
           Repo.insert!(%Message{
@@ -566,6 +571,35 @@ defmodule Plane.Threads do
   end
 
   def wake_parent(_), do: :ok
+
+  @doc """
+  A thread the plane itself writes (the arm keeper, plan 392 step 1): no room, no run, its own `trigger`. It is born
+  `open` with its reason, or `archived` with what happened. It takes no messages and no retry: its keeper acts.
+  """
+  def record_system(%{trigger: trigger, title: title, state: state} = a)
+      when state in ["open", "archived"] do
+    now = DateTime.utc_now()
+
+    t =
+      Repo.insert!(%Thread{
+        id: Thread.new_id(),
+        title: title,
+        trigger: trigger,
+        state: state,
+        reason: a[:reason],
+        verdict: a[:verdict],
+        seat: a[:seat] || Plane.Role.seat(),
+        archived_at: if(state == "archived", do: now)
+      })
+
+    for {type, data} <- a[:events] || [], do: event(t.id, nil, type, data)
+    event(t.id, nil, "state.changed", %{"state" => state, "reason" => a[:reason]})
+    announce(t)
+    {:ok, t}
+  end
+
+  def system?(%Thread{room_id: nil, trigger: tr}), do: tr not in ["chat"]
+  def system?(_), do: false
 
   def set_flag(thread_id, field, value) when field in [:pinned, :hidden] do
     case get(thread_id) do

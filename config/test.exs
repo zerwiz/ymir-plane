@@ -14,4 +14,4 @@ config :plane, :workers, boot: false, loops: false
 config :plane, :process_mode, :group
 config :plane, :sandbox, :none
 config :plane, :settle_grace_ms, 100
-config :plane, :workers, boot: false, loops: false, runner_loop: false
+config :plane, :workers, boot: false, loops: false, runner_loop: false, arm: false

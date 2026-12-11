@@ -399,6 +399,9 @@ defmodule Plane.Web.V1 do
   defp thread_act({:error, :not_found}, _),
     do: {:error, {404, "not_found", "There is no such thread."}}
 
+  defp thread_act({:error, :system}, _),
+    do: {:error, {409, "not_now", "The plane's own keeper retries this; dismiss it when read."}}
+
   defp thread_act({:error, :busy}, _),
     do: {:error, {409, "not_now", "Its room already has a live thread."}}
 

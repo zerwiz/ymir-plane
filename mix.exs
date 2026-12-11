@@ -18,7 +18,12 @@ defmodule YmirPlane.MixProject do
       deps: [],
       releases: [
         ymir_plane: [
-          applications: [plane: :permanent, rooms: :permanent, runner: :permanent],
+          applications: [
+            plane: :permanent,
+            rooms: :permanent,
+            runner: :permanent,
+            arm: :permanent
+          ],
           include_executables_for: [:unix],
           strip_beams: true
         ]

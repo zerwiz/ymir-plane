@@ -284,13 +284,21 @@ defmodule Plane.Web.Wire do
   end
 
   defp actions(%Thread{} = t) do
-    chat? = t.trigger == "chat" or is_nil(t.room_id)
+    chat? = t.trigger == "chat"
 
     base =
       case t.state do
-        "open" -> ["retry", "dismiss", "archive"]
-        "waiting" -> ["archive"]
-        _ -> []
+        "open" ->
+          if(Threads.system?(t),
+            do: ["dismiss", "archive"],
+            else: ["retry", "dismiss", "archive"]
+          )
+
+        "waiting" ->
+          ["archive"]
+
+        _ ->
+          []
       end
 
     base ++
