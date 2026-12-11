@@ -21,7 +21,7 @@ defmodule Plane.Runs.Process do
     System.find_executable("systemd-run") != nil and System.get_env("XDG_RUNTIME_DIR") != nil and
       match?(
         {_, 0},
-        System.cmd("systemctl", ["--user", "is-system-running"], stderr_to_stdout: true)
+        System.cmd("systemctl", ["--user", "show-environment"], stderr_to_stdout: true)
       )
   rescue
     _ -> false
