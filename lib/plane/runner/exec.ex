@@ -59,7 +59,12 @@ defmodule Plane.Runner.Exec do
       workdir: work,
       run_dir: run_dir,
       prompt: if(turn?, do: turn_text(order["message"]), else: order["prompt"] || ""),
-      system_append: Prepare.system_append(thread_id),
+      system_append:
+        Prepare.system_append(
+          thread_id,
+          if(turn?, do: :chat, else: :room),
+          order["thread"]["parent_id"]
+        ),
       skills: Enum.map(d.skills, &Path.join([run_dir, "skills", &1])),
       # A conversation keeps its session in the thread's own folder, so the next turn resumes it.
       session_dir: if(turn?, do: Prepare.thread_session_dir(thread_id)),

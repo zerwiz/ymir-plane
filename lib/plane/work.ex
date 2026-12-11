@@ -135,7 +135,7 @@ defmodule Plane.Work do
       project: t.project_id,
       lanes: if(t.lanes in [nil, []], do: ["pi"], else: t.lanes),
       model: t.model,
-      skills: ["self-archive"],
+      skills: if(t.parent_id, do: ["self-archive"], else: []),
       timeout_s: 3600,
       memory_max: "1500M",
       retry_delays_s: [],
