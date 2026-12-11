@@ -31,7 +31,7 @@ defmodule Mix.Tasks.Canary do
         states =
           for name <- [:arm, :bridge, :doors, :honcho] do
             {state, detail} = apply(Probes, name, [cfg])
-            IO.puts("#{state}\t#{name}\t#{detail}")
+            IO.puts("#{state}\t#{name}\t#{detail}\t#{Cycle.entry(name)}")
             state
           end
 

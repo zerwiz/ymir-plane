@@ -43,6 +43,7 @@ defmodule YmirCanary.Record do
 
           [%{
             id: "canary.#{cfg.machine}.#{name}",
+            entry: Cycle.entry(link),
             kind: "broken",
             link: name,
             title: "#{Cycle.titles()[link]} is broken on #{cfg.machine}",
@@ -57,7 +58,10 @@ defmodule YmirCanary.Record do
       run: run.nonce,
       at: now,
       green: broken == nil,
-      links: Enum.map(links, &%{link: &1.link, title: Cycle.titles()[&1.link], state: &1.state, detail: &1.detail}),
+      links:
+        Enum.map(links, fn l ->
+          %{link: l.link, entry: Cycle.entry(l.link), title: Cycle.titles()[l.link], state: l.state, detail: l.detail}
+        end),
       needs_you: needs
     }
   end

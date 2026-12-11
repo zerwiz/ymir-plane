@@ -20,6 +20,26 @@ defmodule YmirCanary.Cycle do
 
   def titles, do: Map.new(@services ++ @road ++ [gimle: "the record Gimlé reads"])
 
+  # the catalogue entry each link proves (docs/features/_catalogue/entries/<id>.md): a row of the record
+  # is evidence for that feature, so the ID is what a reader of the history joins on
+  @entries %{
+    arm: "02-112-the-helm-knows-itself",
+    bridge: "06-069-runtime-the-well-answers-on-every-role-a-pho",
+    doors: "01-011-memory-the-well-door-for-every-harness",
+    honcho: "01-003-memory-the-well-mimirsbrunn-engram-one-long-",
+    dispatch: "02-114-hand-a-brief-to-a-worker",
+    work: "00-008-workers-eindri-isolated-sub-agents-complex-w",
+    report: "02-119-a-reply-names-its-message",
+    wake: "00-019-operate-the-seats-and-the-arm-panes-in-eith",
+    pr: "02-131-the-push-road",
+    brief: "02-089-the-review-loop-a-pr-that-arrives-is-ju",
+    review: "02-089-the-review-loop-a-pr-that-arrives-is-ju",
+    merge: "02-091-the-judge-merges-every-pr-reviewed-an-approval",
+    gimle: "02-124-fleet-canary"
+  }
+
+  def entry(link), do: Map.fetch!(@entries, link)
+
   def run(cfg, opts \\ []) do
     run = new_run(cfg)
     services = Enum.map(@services, fn {name, _} -> service(cfg, name) end)

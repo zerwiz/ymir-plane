@@ -65,6 +65,18 @@ defmodule YmirCanary.CycleTest do
     assert %{"green" => true, "needs_you" => []} = gimle_record(ctx)
   end
 
+  test "every row of the record names a catalogue entry that exists", ctx do
+    Cycle.run(ctx.cfg, deliver: false)
+    entries = Path.expand("../../../docs/features/_catalogue/entries", __DIR__)
+
+    %{"links" => links} = gimle_record(ctx)
+    assert length(links) == map_size(Cycle.titles())
+
+    for %{"link" => link, "entry" => entry} <- links do
+      assert File.exists?(Path.join(entries, entry <> ".md")), "#{link} names #{entry}, which is not in the catalogue"
+    end
+  end
+
   test "the run cleans up its worker and records, and nothing else", ctx do
     other = Path.join(ctx.state, "someone-elses.meta")
     File.write!(other, "kept")
