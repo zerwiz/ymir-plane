@@ -13,6 +13,10 @@ case "$mode" in
   write) printf 'new %s\n' "$$" > "$FAKE_RECORD"; bilskirnir-run done --summary "wrote the record" >/dev/null ;;
   falsedone) bilskirnir-run done --summary "claims it wrote the record" >/dev/null ;;
   fail) bilskirnir-run fail --reason "the source was down" >/dev/null ;;
+  retried)
+    ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"Request timed out.","usage":{"input":1,"output":0}}}'
+    ev '{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":10,"errorMessage":"Request timed out."}'
+    bilskirnir-run done --summary "after a retry" >/dev/null ;;
   failthenerror) bilskirnir-run fail --reason "gave up" >/dev/null; mode=limit ;;
   die) exit 3 ;;
   sleep) sleep 60 ;;

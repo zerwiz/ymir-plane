@@ -52,6 +52,11 @@ defmodule Plane.AgentRunsTest do
         do: assert(ty in types)
   end
 
+  test "a provider error that pi's own retry got past does not fail the run", %{home: home} do
+    t = agent_room(home, "retried", "retried")
+    assert {t.state, t.reason} == {"archived", nil}
+  end
+
   test "a killed harness opens as crash", %{home: home} do
     t = agent_room(home, "dies", "die")
     assert {t.state, t.reason} == {"open", "crash"}

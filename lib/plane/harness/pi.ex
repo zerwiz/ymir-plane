@@ -58,8 +58,9 @@ defmodule Plane.Harness.Pi do
           {[{"agent.error", %{"summary" => short(err || "provider error"), "text" => err}}],
            %{st | last_error: err}}
 
+        # A clean answer after pi's own retries clears the errors those retries met.
         _ ->
-          {[], st}
+          {[], %{st | last_error: nil}}
       end
 
     msg =
@@ -122,6 +123,7 @@ defmodule Plane.Harness.Pi do
      ], [], st}
   end
 
+  defp on("auto_retry_end", %{"success" => true}, st), do: {[], [], %{st | last_error: nil}}
   defp on(_, _, st), do: {[], [], st}
 
   # A provider at its limit says so in words; the lane hands the run on (§6.2).
