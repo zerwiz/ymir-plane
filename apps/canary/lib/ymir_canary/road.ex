@@ -193,7 +193,7 @@ defmodule YmirCanary.Road do
   end
 
   @doc """
-  Files the request where a real errand's brief lives, `hodd/data/<id>/brief.md` in the home, under the
+  Files the request where a real errand's brief lives, `<home>/hodd/data/<id>/brief.md`, under the
   id the judge reads for a pull request. Ships it, makes sure the heart has it, then marks the pull
   request ready. No brief, no review: the canary is held to the same bar as any change.
   """
