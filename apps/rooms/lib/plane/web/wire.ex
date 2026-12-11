@@ -136,6 +136,7 @@ defmodule Plane.Web.Wire do
       branch: t.branch,
       pr: t.pr_number && %{number: t.pr_number, url: t.pr_url, repo: t.pr_repo},
       owed: t.owed,
+      decision_id: t.decision_id,
       queued:
         Repo.aggregate(
           from(m in Message, where: m.thread_id == ^t.id and m.state == "queued"),
@@ -224,7 +225,9 @@ defmodule Plane.Web.Wire do
     "landed" => "proof.result",
     "arm.lost" => "state.changed",
     "arm.seated" => "state.changed",
-    "arm.back" => "state.changed"
+    "arm.back" => "state.changed",
+    "decision.asked" => "state.changed",
+    "decision.answered" => "operator.action"
   }
 
   def event(%Event{} = e) do
@@ -351,6 +354,7 @@ defmodule Plane.Web.Wire do
           place: nil,
           sentence:
             "#{t.title || t.id} did not prove its work (#{t.reason}): " <> verdict(t.verdict).what,
+          decision_id: t.decision_id,
           since: t.updated_at
         }
       end)

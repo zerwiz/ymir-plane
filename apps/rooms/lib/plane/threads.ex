@@ -276,6 +276,7 @@ defmodule Plane.Threads do
       end
 
       event(t.id, nil, "operator.action", %{"action" => "retry", "by" => who})
+      Plane.Decisions.answer(t, "retry", who)
       announce(t)
       {:ok, t}
     else
@@ -310,6 +311,7 @@ defmodule Plane.Threads do
           |> Repo.update()
 
         event(t.id, nil, "operator.action", %{"action" => "dismiss", "by" => who})
+        Plane.Decisions.answer(t, "dismiss", who)
         announce(t)
         {:ok, t}
 
@@ -699,7 +701,12 @@ defmodule Plane.Threads do
 
     event(t.id, nil, "state.changed", %{"state" => "open", "reason" => reason})
     announce(t)
-    t
+
+    # Needs you is the decisions ledger: asked once (plan 388).
+    case Plane.Decisions.ask(t) do
+      id when is_binary(id) -> %{t | decision_id: id}
+      _ -> t
+    end
   end
 
   defp room_success(nil, _), do: :ok

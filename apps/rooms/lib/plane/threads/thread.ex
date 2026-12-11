@@ -49,6 +49,7 @@ defmodule Plane.Threads.Thread do
     field :pr_number, :integer
     field :pr_url, :string
     field :owed, :string
+    field :decision_id, :string
     timestamps()
   end
 
