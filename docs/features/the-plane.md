@@ -65,3 +65,39 @@ POST /rooms/:id/run            POST /rooms/:id/pause        POST /rooms/:id/resu
 GET  /threads?room=&state=     GET  /threads/:id[?after=<seq>]
 POST /threads/:id/retry        POST /threads/:id/dismiss {"by": "<who>"}
 ```
+
+## Agent rooms
+
+```yaml
+id: example-agent
+kind: agent
+schedule: { cron: "0 6 * * *", timezone: Etc/UTC }
+seat: { lanes: [pi], model: <provider/model from bin/model/catalog.sh>, timeout: 30m, memory_max: 1500M }
+skills: [self-archive]          # the plane's own skill: end with bilskirnir-run done|fail
+writer: <writer id>             # its proofs decide whether "done" is true
+project: <project id>           # work in a worktree on eindri/<thread id> in that project's clone
+paths: [<a folder the run may write>]
+```
+
+The run sees `bilskirnir-run` on its PATH:
+
+```sh
+bilskirnir-run done --summary "<one line>"   # claim success; the plane checks the proofs
+bilskirnir-run fail --reason "<one line>"    # say it could not
+```
+
+A writer (`<home>/bilskirnir/writers/<id>.yaml`):
+
+```yaml
+id: example-writer
+record: <the file it owns>
+command: <the program that writes it>
+proof:
+  - record_changed_during_run: true
+  - exit_zero: "<command> --check <record>"
+  - tool_output_contains: "ok-marker"
+```
+
+Settings for the runner (in `plane.env`): `PLANE_PI_BIN` (the real pi, not a wrapper), `PLANE_PATH` (what the run's
+PATH ends with), `PLANE_SANDBOX` (`none` to turn the walls off), `PLANE_SANDBOX_RO` (folders the harness needs to
+read), `PLANE_YMIR_RUNTIME` (where Ymir's catalogue and project road live).
