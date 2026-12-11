@@ -23,3 +23,7 @@ paths = [
   '''(^|/)ymir-plane[^/]*/deps/|^deps/''',
   '''(^|/)ymir-plane[^/]*/_build/|^_build/''',
 ]
+
+[[allowlists]]
+description = "the BEAM's own crash dump, git-ignored; it holds a process's memory, never a committed file"
+paths = ['''(^|/)erl_crash\.dump$''']

@@ -95,17 +95,6 @@ defmodule Plane.RunsTest do
     assert {:error, :busy} = Threads.run_now("one")
   end
 
-  test "an agent room has no lane yet: its thread opens as not_supported", %{home: home} do
-    room!(home, "mind", "id: mind\nkind: agent\nschedule: { cron: \"0 * * * *\" }\n", %{
-      "prompt.md" => "Say hello."
-    })
-
-    Loader.load_all()
-    {:ok, t} = Threads.run_now("mind")
-    drain()
-    assert %{state: "open", reason: "not_supported"} = Threads.get(t.id)
-  end
-
   test "the plane's restart: a live run is closed and its thread opens as plane_restart", %{
     home: home
   } do

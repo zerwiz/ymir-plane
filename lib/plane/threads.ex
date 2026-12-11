@@ -12,7 +12,7 @@ defmodule Plane.Threads do
   alias Plane.Rooms.{Definition, Room}
   alias Plane.Threads.{Event, Run, Thread}
 
-  @retryable ~w(crash timeout)
+  @retryable ~w(crash timeout lane_limit)
 
   def get(id), do: Repo.get(Thread, id)
 
@@ -422,6 +422,12 @@ defmodule Plane.Threads do
 
       "not_supported" ->
         "This room's kind cannot run on this plane yet#{detail && ": " <> detail}.\nDismiss it, or pause the room until the lane exists."
+
+      "lane_limit" ->
+        "Every lane this room may use is at its provider's limit#{detail && ": " <> detail}.\nIt retries by itself; if it stays open, add a second lane to the room."
+
+      "lane_down" ->
+        "No lane could take this run#{detail && ": " <> detail}.\nCheck the room's lanes and model against the catalogue, then retry."
 
       "spawn_failed" ->
         "The run could not be started#{detail && ": " <> detail}.\nCheck the room's command and folder, then retry."

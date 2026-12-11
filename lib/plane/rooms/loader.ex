@@ -83,6 +83,7 @@ defmodule Plane.Rooms.Loader do
     # One writer per room, one room per writer.
     {good, claim_refusals} = claim_writers(Enum.reverse(good), writers)
 
+    good = Enum.map(good, fn d -> %{d | writer_def: d.writer && writers[d.writer]} end)
     Enum.each(good, &upsert(&1, now))
     Enum.each(good, &bind_writer(&1, writers))
 
@@ -134,12 +135,15 @@ defmodule Plane.Rooms.Loader do
         {:ok, %{"id" => ^id, "record" => rec} = w} when is_binary(rec) ->
           key = rec |> Plane.Home.expand() |> Path.expand()
 
-          case Enum.find(ok, fn {_, x} -> x["record_key"] == key end) do
-            nil ->
-              {Map.put(ok, id, Map.put(w, "record_key", key)), bad}
+          cond do
+            (bad_proof = proof_problem(w["proof"])) != nil ->
+              {ok, [{"writer:" <> id, bad_proof} | bad]}
 
-            {other, _} ->
+            other = Enum.find_value(ok, fn {oid, x} -> x["record_key"] == key && oid end) ->
               {ok, [{"writer:" <> id, "record already claimed by writer #{other}"} | bad]}
+
+            true ->
+              {Map.put(ok, id, Map.put(w, "record_key", key)), bad}
           end
 
         {:ok, _} ->
@@ -150,6 +154,26 @@ defmodule Plane.Rooms.Loader do
       end
     end)
   end
+
+  @proof_kinds ~w(record_changed_during_run exit_zero tool_output_contains)
+
+  defp proof_problem(nil), do: nil
+
+  defp proof_problem(list) when is_list(list) do
+    Enum.find_value(list, fn
+      %{} = m when map_size(m) == 1 ->
+        [{k, _}] = Map.to_list(m)
+
+        if k in @proof_kinds,
+          do: nil,
+          else: "unknown proof #{inspect(k)}; known: #{Enum.join(@proof_kinds, ", ")}"
+
+      other ->
+        "a proof is one `kind: value` pair, got #{inspect(other)}"
+    end)
+  end
+
+  defp proof_problem(_), do: "proof must be a list"
 
   defp claim_writers(defs, writers) do
     Enum.reduce(defs, {[], [], %{}}, fn d, {good, bad, taken} ->

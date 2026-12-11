@@ -33,7 +33,10 @@ defmodule Plane.Rooms.Definition do
     :machine,
     :writer,
     :fresh_within_s,
+    :writer_def,
     lanes: [],
+    skills: [],
+    paths: [],
     needs: [],
     model: nil,
     harness: nil,
@@ -66,7 +69,8 @@ defmodule Plane.Rooms.Definition do
          {:ok, command} <- command(doc["kind"], doc["command"]),
          {:ok, prompt_file, prompt_bytes} <- prompt(doc["kind"], dir, doc["prompt"]),
          :ok <- known(:project, doc["project"], ctx[:projects]),
-         :ok <- known(:seat, seat["machine"], ctx[:seats]) do
+         :ok <- known(:seat, seat["machine"], ctx[:seats]),
+         :ok <- skills_known(List.wrap(doc["skills"])) do
       hash = :crypto.hash(:sha256, [raw, prompt_bytes || ""]) |> Base.encode16(case: :lower)
 
       {:ok,
@@ -89,6 +93,8 @@ defmodule Plane.Rooms.Definition do
          model: seat["model"] || doc["model"],
          harness: seat["harness"] || doc["harness"],
          writer: doc["writer"],
+         skills: List.wrap(doc["skills"]) |> Enum.map(&to_string/1),
+         paths: List.wrap(doc["paths"]) |> Enum.map(&to_string/1),
          timeout_s: timeout,
          memory_max: to_string(seat["memory_max"] || "1G"),
          fresh_within_s: fresh,
@@ -232,6 +238,16 @@ defmodule Plane.Rooms.Definition do
   end
 
   def duration(other), do: {:error, "bad duration #{inspect(other)}"}
+
+  @doc "The skills the plane itself ships (priv/skills/<name>)."
+  def skill_dir(name), do: Path.join(:code.priv_dir(:ymir_plane), "skills/#{name}")
+
+  defp skills_known(names) do
+    case Enum.reject(names, &File.dir?(skill_dir(to_string(&1)))) do
+      [] -> :ok
+      missing -> {:error, "unknown skill(s): #{Enum.join(missing, ", ")}"}
+    end
+  end
 
   defp known(_what, nil, _), do: :ok
 

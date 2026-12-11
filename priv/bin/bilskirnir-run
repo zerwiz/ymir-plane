@@ -1,0 +1,28 @@
+#!/bin/sh
+# bilskirnir-run — how an agent in a plane run speaks its verdict (plan 259 §6.3).
+#
+#   bilskirnir-run done --summary "<what was done>"    I claim success (the plane still checks the proofs)
+#   bilskirnir-run fail --reason "<why>"               I could not
+#   bilskirnir-run wake <30m|2h> "<what to do then>"   re-prompt this thread later
+#
+# It writes into the run's own folder ($PLANE_RUN_DIR); the plane reads it when the harness stops. Saying "done"
+# archives nothing by itself: the plane archives only when the harness ended cleanly and every proof holds.
+set -eu
+dir="${PLANE_RUN_DIR:?bilskirnir-run: not inside a plane run}"
+verb="${1:-}"; [ $# -gt 0 ] && shift
+text=""
+case "$verb" in
+  done|fail)
+    while [ $# -gt 0 ]; do
+      case "$1" in --summary|--reason) text="${2:-}"; shift 2 ;; *) text="$text${text:+ }$1"; shift ;; esac
+    done
+    tmp="$dir/.verdict.$$"
+    printf '%s\n%s\n' "$verb" "$text" > "$tmp" && mv -f "$tmp" "$dir/verdict"
+    printf 'bilskirnir-run: %s recorded. The plane checks the proofs when this run ends.\n' "$verb" ;;
+  wake)
+    when="${1:?bilskirnir-run wake needs a delay like 30m}"; shift
+    tmp="$dir/.wake.$$"
+    printf '%s\n%s\n' "$when" "$*" > "$tmp" && mv -f "$tmp" "$dir/wake"
+    printf 'bilskirnir-run: wake in %s recorded.\n' "$when" ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
