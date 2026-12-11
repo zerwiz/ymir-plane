@@ -34,8 +34,15 @@ case "$mode" in
     if [ -r "$WALL_SECRET" ]; then out="$out secret=readable"; else out="$out secret=hidden"; fi
     bilskirnir-run done --summary "$out" >/dev/null ;;
 esac
+if [ "$mode" = limitonce ]; then
+  if [ -e "$FAKE_LIMIT_ONCE" ]; then bilskirnir-run done --summary "done on the second lane" >/dev/null; mode=done; else : > "$FAKE_LIMIT_ONCE"; mode=limitreset; fi
+fi
 if [ "$mode" = limit ]; then
   ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429 Too Many Requests: rate limit reached","usage":{"input":10,"output":0}}}'
+elif [ "$mode" = limitreset ]; then
+  ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: plan limit reached, try again in 2 minutes","usage":{"input":10,"output":0}}}'
+elif [ "$mode" = credit ]; then
+  ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"402 insufficient credit balance","usage":{"input":10,"output":0}}}'
 else
   ev '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"I am finished."}],"stopReason":"stop","usage":{"input":120,"output":30}}}'
 fi

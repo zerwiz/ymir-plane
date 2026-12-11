@@ -13,6 +13,12 @@ defmodule Plane.Runner.Exec do
     model = thread["model"] || d.model
     lanes = if thread["lanes"] in [nil, []], do: d.lanes, else: thread["lanes"]
 
+    # After a limit the plane names the lane the next run takes (lane fallback, plan 259 §15.5 row 10).
+    lanes =
+      if is_binary(thread["lane"]),
+        do: [thread["lane"] | List.delete(lanes, thread["lane"])],
+        else: lanes
+
     result =
       case Plane.Lanes.choose(lanes, model) do
         {:error, reason, why} ->

@@ -121,6 +121,7 @@ defmodule Plane.Work do
       "seat" => t.seat,
       "model" => t.model,
       "lanes" => t.lanes,
+      "lane" => t.lane,
       "scheduled_for" => t.scheduled_for && DateTime.to_iso8601(t.scheduled_for)
     }
   end

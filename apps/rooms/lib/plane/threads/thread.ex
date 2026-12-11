@@ -50,6 +50,8 @@ defmodule Plane.Threads.Thread do
     field :pr_url, :string
     field :owed, :string
     field :decision_id, :string
+    field :lane, :string
+    field :limit_wait_s, :integer, default: 0
     timestamps()
   end
 

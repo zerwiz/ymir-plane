@@ -128,15 +128,8 @@ defmodule Plane.Harness.Pi do
   defp on("auto_retry_end", %{"success" => true}, st), do: {[], [], %{st | last_error: nil}}
   defp on(_, _, st), do: {[], [], st}
 
-  # A provider at its limit says so in words; the lane hands the run on (§6.2).
-  defp error_kind(err) do
-    if Regex.match?(
-         ~r/(?i)\b429\b|rate.?limit|quota|usage limit|too many requests|insufficient.?credit/,
-         err
-       ),
-       do: :limit,
-       else: :down
-  end
+  # A provider's refusal, read in its own words (Plane.Limits): limit, overload, credit or down.
+  defp error_kind(err), do: Plane.Limits.kind(err)
 
   defp text_of(content) when is_list(content) do
     content

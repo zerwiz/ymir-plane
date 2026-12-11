@@ -160,8 +160,16 @@ defmodule Plane.Runner.AgentServer do
       verdict != nil and elem(verdict, 0) == "fail" ->
         %{verdict: :failed, reason: :agent_reported, detail: elem(verdict, 1)}
 
-      match?({:limit, _}, s.error) ->
-        %{verdict: :failed, reason: :lane_limit, detail: elem(s.error, 1)}
+      match?({k, _} when k in [:limit, :overload, :credit], s.error) ->
+        {k, text} = s.error
+
+        %{
+          verdict: :failed,
+          reason: :lane_limit,
+          detail: text,
+          limit_kind: k,
+          reset_s: Plane.Limits.reset_in(text)
+        }
 
       match?({:down, _}, s.error) ->
         %{verdict: :failed, reason: :lane_down, detail: elem(s.error, 1)}

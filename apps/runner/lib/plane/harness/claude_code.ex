@@ -117,12 +117,7 @@ defmodule Plane.Harness.ClaudeCode do
 
   defp on(_, _, st), do: {[], [], st}
 
-  defp kind(text),
-    do:
-      if(Regex.match?(~r/(?i)\b429\b|rate.?limit|usage limit|quota|overloaded/, text),
-        do: :limit,
-        else: :down
-      )
+  defp kind(text), do: Plane.Limits.kind(text)
 
   defp text_of(c) when is_binary(c), do: c
 

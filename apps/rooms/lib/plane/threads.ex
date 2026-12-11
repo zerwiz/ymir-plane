@@ -12,7 +12,7 @@ defmodule Plane.Threads do
   alias Plane.Rooms.{Definition, Room}
   alias Plane.Threads.{Event, Message, Run, Thread}
 
-  @retryable ~w(crash timeout lane_limit)
+  @retryable ~w(crash timeout)
 
   def get(id), do: Repo.get(Thread, id)
 
@@ -204,11 +204,15 @@ defmodule Plane.Threads do
       room_success(t.room_id, now)
       {:archived, t}
     else
-      failures = room_failure(t.room_id)
+      # A provider's limit is not the room's failure: it costs a delay, never a run, and never pauses the room.
+      failures = if reason == "lane_limit", do: 0, else: room_failure(t.room_id)
       delays = d.retry_delays_s
       paused? = t.room_id != nil and failures >= d.pause_after
 
       cond do
+        reason == "lane_limit" ->
+          after_limit(t, run, result, d.lanes)
+
         reason in @retryable and run.attempt <= length(delays) and not paused? ->
           delay = Enum.at(delays, run.attempt - 1)
           not_before = DateTime.add(DateTime.utc_now(), delay, :second)
@@ -242,6 +246,79 @@ defmodule Plane.Threads do
       end
     end
   end
+
+  # ── limits: retry at the limit, then lane fallback (plan 259 §15.4 C28, §15.5 row 10) ──
+
+  defp after_limit(t, run, result, lanes) do
+    lanes = if lanes in [nil, []], do: ["pi"], else: lanes
+
+    streak =
+      Repo.all(
+        from r in Run, where: r.thread_id == ^t.id, order_by: [desc: r.attempt], select: r.outcome
+      )
+      |> Enum.take_while(&(&1 == "lane_limit"))
+      |> length()
+
+    kind = to_kind(result[:limit_kind])
+
+    case Plane.Limits.plan(lanes, streak, t.limit_wait_s || 0, kind, result[:reset_s]) do
+      {:next_lane, lane} ->
+        t = requeue_after_limit(t, run, lane: lane, not_before: nil)
+
+        event(t.id, run.id, "lane.next", %{
+          "lane" => lane,
+          "summary" => "at its limit on #{run.lane}; the next run takes #{lane}"
+        })
+
+        {:retrying, t, 0}
+
+      {:wait, s, lane} ->
+        until = DateTime.add(DateTime.utc_now(), s, :second)
+
+        t =
+          requeue_after_limit(t, run,
+            lane: lane,
+            not_before: until,
+            limit_wait_s: (t.limit_wait_s || 0) + s
+          )
+
+        event(t.id, run.id, "limit.wait", %{
+          "wait_s" => s,
+          "until" => DateTime.to_iso8601(until),
+          "summary" =>
+            "every lane is at its limit; waiting #{div(s + 59, 60)} min, until #{Calendar.strftime(until, "%H:%M")} UTC"
+        })
+
+        {:retrying, t, s}
+
+      {:give_up, why} ->
+        {:open, open!(t, "lane_limit", verdict_text("lane_limit", %{detail: why}))}
+    end
+  end
+
+  defp requeue_after_limit(t, run, changes) do
+    # A chat turn's message goes back in the queue, first in line.
+    if run.message_id,
+      do:
+        Repo.update_all(from(m in Message, where: m.id == ^run.message_id),
+          set: [state: "queued"]
+        )
+
+    t =
+      t
+      |> Ecto.Changeset.change([state: "queued", reason: "lane_limit"] ++ changes)
+      |> Repo.update!()
+
+    announce(t)
+    t
+  end
+
+  defp to_kind(k) when k in [:limit, :overload, :credit, :down], do: k
+
+  defp to_kind(k) when k in ["limit", "overload", "credit", "down"],
+    do: String.to_existing_atom(k)
+
+  defp to_kind(_), do: :limit
 
   # ── operator acts ────────────────────────────────────────────────────────────────────────────
 
@@ -524,6 +601,14 @@ defmodule Plane.Threads do
 
     t =
       cond do
+        reason == "lane_limit" ->
+          lanes = if t.lanes in [nil, []], do: ["pi"], else: t.lanes
+
+          case after_limit(t, run, result, lanes) do
+            {:retrying, t, _} -> t
+            {:open, t} -> t
+          end
+
         result[:verdict] == :proven ->
           archive!(t, result[:summary] || "Done.", now)
 
@@ -685,7 +770,14 @@ defmodule Plane.Threads do
   defp archive!(t, summary, now) do
     t =
       t
-      |> Ecto.Changeset.change(state: "archived", reason: nil, verdict: summary, archived_at: now)
+      |> Ecto.Changeset.change(
+        state: "archived",
+        reason: nil,
+        verdict: summary,
+        archived_at: now,
+        lane: nil,
+        limit_wait_s: 0
+      )
       |> Repo.update!()
 
     event(t.id, nil, "state.changed", %{"state" => "archived"})

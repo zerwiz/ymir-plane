@@ -127,7 +127,7 @@ defmodule Plane.AgentRunsTest do
     Loader.load_all()
     {:ok, t} = Threads.run_now("claudelimit")
     run_seat()
-    assert %{state: "open", reason: "lane_limit"} = Threads.get(t.id)
+    assert %{state: "queued", reason: "lane_limit", not_before: %DateTime{}} = Threads.get(t.id)
   end
 
   test "a killed harness opens as crash", %{home: home} do
@@ -174,9 +174,13 @@ defmodule Plane.AgentRunsTest do
     assert {t.state, t.reason} == {"open", "agent_reported"}
   end
 
-  test "a provider at its limit opens as lane_limit after its retries", %{home: home} do
+  test "a provider at its limit costs a delay, not the run: the thread waits on its own clock", %{
+    home: home
+  } do
     t = agent_room(home, "limited", "limit")
-    assert {t.state, t.reason} == {"open", "lane_limit"}
+    assert {t.state, t.reason} == {"queued", "lane_limit"}
+    assert DateTime.diff(t.not_before, DateTime.utc_now()) in 55..95
+    assert Enum.any?(Threads.events(t.id), &(&1.type == "limit.wait"))
   end
 
   test "a model the catalogue does not list is refused before any harness starts", %{home: home} do
