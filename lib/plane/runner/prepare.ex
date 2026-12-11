@@ -106,7 +106,9 @@ defmodule Plane.Runner.Prepare do
 
     case harness do
       "pi" -> [Path.join(home, ".pi/agent")]
-      "claude-code" -> [Path.join(home, ".claude"), Path.join(home, ".claude.json")]
+      # Only the sign-in and the state file: inside the walls Claude Code sees none of the user's settings, hooks,
+      # plugins or memory, so a job lane runs the room's prompt and nothing else.
+      "claude-code" -> [Path.join(home, ".claude/.credentials.json"), Path.join(home, ".claude.json")]
       _ -> []
     end
   end
