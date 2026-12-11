@@ -10,6 +10,7 @@ defmodule Plane.Health do
     started = Plane.Clock.started_at()
 
     body = %{
+      ok: db == "ok",
       service: "ymir-plane",
       version: to_string(Application.spec(:ymir_plane, :vsn)),
       status: if(db == "ok", do: "ok", else: "degraded"),

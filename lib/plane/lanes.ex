@@ -18,7 +18,7 @@ defmodule Plane.Lanes do
     "claude-code" => %{"harness" => "claude-code"}
   }
 
-  @harnesses %{"pi" => Plane.Harness.Pi}
+  @harnesses %{"pi" => Plane.Harness.Pi, "claude-code" => Plane.Harness.ClaudeCode}
 
   def all do
     file = Path.join(Plane.Home.root(), "bilskirnir/lanes.yaml")

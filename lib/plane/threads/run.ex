@@ -17,6 +17,9 @@ defmodule Plane.Threads.Run do
     field :outcome, :string
     field :tokens_in, :integer
     field :tokens_out, :integer
+    field :executor, :string
+    field :heartbeat_at, :utc_datetime_usec
+    field :message_id, :string
     timestamps()
   end
 end

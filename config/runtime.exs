@@ -2,7 +2,8 @@ import Config
 
 # Every value the running plane needs comes from its environment (the systemd unit's EnvironmentFile).
 # Nothing here names a machine, a person or a path in anyone's home.
-if config_env() == :prod do
+# A runner-only seat (PLANE_ROLE=runner) keeps no database: the plane on the heart holds the one record.
+if config_env() == :prod and System.get_env("PLANE_ROLE") != "runner" do
   config :ymir_plane, Plane.Repo,
     url: System.get_env("PLANE_DATABASE_URL") || raise("PLANE_DATABASE_URL is not set"),
     pool_size: String.to_integer(System.get_env("PLANE_DB_POOL", "5"))

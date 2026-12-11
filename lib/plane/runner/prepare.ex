@@ -16,6 +16,12 @@ defmodule Plane.Runner.Prepare do
 
   def run_dir(run_id), do: Path.join([state_dir(), "runs", Integer.to_string(run_id)])
 
+  def thread_session_dir(thread_id) do
+    dir = Path.join([state_dir(), "threads", thread_id, "session"])
+    File.mkdir_p!(dir)
+    dir
+  end
+
   @doc "Make the run's folder. Answers the folder."
   def run_folder(run_id, %Definition{} = d) do
     dir = run_dir(run_id)

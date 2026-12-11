@@ -14,7 +14,6 @@ defmodule Plane.Runner.AgentServer do
   """
   use GenServer, restart: :temporary
   alias Plane.Runner.Proofs
-  alias Plane.Threads
 
   @grace_ms 3_000
 
@@ -47,7 +46,9 @@ defmodule Plane.Runner.AgentServer do
             nil -> nil
           end
 
-        run = Threads.note_run(a.run, os_pid: os_pid, session_ref: a.session_ref)
+        run = %{a.run | os_pid: os_pid}
+        a.link.note(run.id, %{"os_pid" => os_pid, "session_ref" => a.session_ref})
+        Plane.Runner.Loop.mark(run.id, os_pid, a.session_ref)
         Port.command(port, a.opening)
         timer = Process.send_after(self(), :timeout, a.timeout_s * 1000)
 
@@ -62,7 +63,8 @@ defmodule Plane.Runner.AgentServer do
            tool_texts: [],
            error: nil,
            tokens: {0, 0},
-           done: false
+           done: false,
+           seq: 0
          })}
     end
   end
@@ -116,7 +118,8 @@ defmodule Plane.Runner.AgentServer do
 
     s =
       Enum.reduce(events, s, fn {type, data}, s ->
-        Threads.event(s.run.thread_id, s.run.id, type, data)
+        s = %{s | seq: s.seq + 1}
+        s.link.event(s.run.thread_id, s.run.id, type, data, "r#{s.run.id}-#{s.seq}")
 
         if type == "tool.result",
           do: %{s | tool_texts: Enum.take([data["text"] || "" | s.tool_texts], 200)},
@@ -174,12 +177,18 @@ defmodule Plane.Runner.AgentServer do
 
         for {name, ok, detail} <- proofs,
             do:
-              Threads.event(s.run.thread_id, s.run.id, "proof.result", %{
-                "name" => name,
-                "ok" => ok,
-                "detail" => detail,
-                "summary" => "#{name}: #{if ok, do: "holds", else: "FAILS"}"
-              })
+              s.link.event(
+                s.run.thread_id,
+                s.run.id,
+                "proof.result",
+                %{
+                  "name" => name,
+                  "ok" => ok,
+                  "detail" => detail,
+                  "summary" => "#{name}: #{if ok, do: "holds", else: "FAILS"}"
+                },
+                "r#{s.run.id}-proof-#{name}"
+              )
 
         case Enum.find(proofs, fn {_, ok, _} -> not ok end) do
           nil ->
@@ -208,7 +217,7 @@ defmodule Plane.Runner.AgentServer do
 
   defp finish(s, result) do
     {i, o} = s.tokens
-    Threads.note_run(s.run, tokens_in: i, tokens_out: o)
+    s.link.note(s.run.id, %{"tokens_in" => i, "tokens_out" => o})
     send(s.caller, {:run_result, s.run.id, result})
     {:stop, :normal, %{s | done: true}}
   end

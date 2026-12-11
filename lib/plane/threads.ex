@@ -10,7 +10,7 @@ defmodule Plane.Threads do
   alias Ecto.Multi
   alias Plane.Repo
   alias Plane.Rooms.{Definition, Room}
-  alias Plane.Threads.{Event, Run, Thread}
+  alias Plane.Threads.{Event, Message, Run, Thread}
 
   @retryable ~w(crash timeout lane_limit)
 
@@ -61,6 +61,7 @@ defmodule Plane.Threads do
   """
   def open_slot(%Room{} = room, scheduled_for, trigger, missed \\ []) do
     overlap? = active?(room.id)
+    agent? = room.kind == "agent"
 
     thread = %Thread{
       id: Thread.new_id(),
@@ -74,7 +75,7 @@ defmodule Plane.Threads do
       missed: missed,
       definition_hash: room.definition_hash,
       project_id: room.project_id,
-      seat: room.seat
+      seat: room.seat || Plane.Work.default_seat()
     }
 
     Multi.new()
@@ -85,6 +86,8 @@ defmodule Plane.Threads do
     |> Multi.run(:job, fn _repo, %{thread: t} ->
       cond do
         is_nil(t.inserted_at) or t.state == "open" -> {:ok, nil}
+        # An agent room's thread waits on its seat; that seat's runner claims it (Plane.Work).
+        agent? -> {:ok, nil}
         true -> Oban.insert(Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: 1}))
       end
     end)
@@ -208,14 +211,25 @@ defmodule Plane.Threads do
       cond do
         reason in @retryable and run.attempt <= length(delays) and not paused? ->
           delay = Enum.at(delays, run.attempt - 1)
-          t = t |> Ecto.Changeset.change(state: "queued", reason: reason) |> Repo.update!()
+          not_before = DateTime.add(DateTime.utc_now(), delay, :second)
 
-          {:ok, _} =
-            Oban.insert(
-              Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: run.attempt + 1},
-                schedule_in: delay
-              )
+          t =
+            t
+            |> Ecto.Changeset.change(
+              state: "queued",
+              reason: reason,
+              not_before: if(d.kind == "agent", do: not_before)
             )
+            |> Repo.update!()
+
+          if d.kind != "agent" do
+            {:ok, _} =
+              Oban.insert(
+                Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: run.attempt + 1},
+                  schedule_in: delay
+                )
+              )
+          end
 
           event(t.id, run.id, "retry.scheduled", %{"in_s" => delay, "attempt" => run.attempt + 1})
           announce(t)
@@ -235,12 +249,31 @@ defmodule Plane.Threads do
   def retry(thread_id, who \\ "operator") do
     with %Thread{state: "open"} = t <- get(thread_id) || {:error, :not_found},
          false <- t.room_id != nil and active_other?(t) do
-      {:ok, t} = t |> Ecto.Changeset.change(state: "queued") |> Repo.update()
+      {:ok, t} = t |> Ecto.Changeset.change(state: "queued", not_before: nil) |> Repo.update()
 
       attempt =
         (Repo.one(from r in Run, where: r.thread_id == ^t.id, select: max(r.attempt)) || 0) + 1
 
-      {:ok, _} = Oban.insert(Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: attempt}))
+      cond do
+        t.trigger == "chat" or is_nil(t.room_id) ->
+          # A chat thread retries its last message.
+          last =
+            Repo.one(
+              from m in Message,
+                where: m.thread_id == ^t.id and m.state == "sent",
+                order_by: [desc: m.inserted_at],
+                limit: 1
+            )
+
+          if last, do: queue_message(t.id, last.text, by: who, pasted: last.pasted)
+
+        Plane.Rooms.get(t.room_id).kind == "agent" ->
+          :ok
+
+        true ->
+          {:ok, _} = Oban.insert(Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: attempt}))
+      end
+
       event(t.id, nil, "operator.action", %{"action" => "retry", "by" => who})
       announce(t)
       {:ok, t}
@@ -294,7 +327,12 @@ defmodule Plane.Threads do
   """
   def sweep_restart do
     now = DateTime.utc_now()
-    live = Repo.all(from r in Run, where: is_nil(r.ended_at))
+    local = local_executors()
+
+    live =
+      Repo.all(
+        from r in Run, where: is_nil(r.ended_at) and (is_nil(r.executor) or r.executor in ^local)
+      )
 
     for run <- live do
       note_run(run, ended_at: now, outcome: "plane_restart")
@@ -305,12 +343,254 @@ defmodule Plane.Threads do
       })
     end
 
-    threads = Repo.all(from t in Thread, where: t.state == "running")
+    ids = Enum.map(live, & &1.thread_id)
+    threads = Repo.all(from t in Thread, where: t.state == "running" and t.id in ^ids)
 
     Enum.each(threads, &open!(&1, "plane_restart", verdict_text("plane_restart", %{})))
 
     {live, threads}
   end
+
+  @doc "Runs this BEAM executes: the plane's own, and its local runner's when it has one."
+  def local_executors do
+    ["plane"] ++ if(Plane.Runner.enabled?(), do: [Plane.Runner.executor()], else: [])
+  end
+
+  def open_for(%Thread{} = t, reason, detail \\ nil),
+    do: open!(t, reason, verdict_text(reason, %{detail: detail}))
+
+  # ── chat threads, the turn queue, children ───────────────────────────────────────────────────
+
+  @doc """
+  A new conversation thread (or a child, with `parent_id`), placed on a seat, with its first message queued.
+  Its model must be in the catalogue.
+  """
+  def create_chat(attrs) do
+    text = attrs[:text] || ""
+    model = attrs[:model]
+    parent = attrs[:parent_id]
+
+    cond do
+      String.trim(text) == "" ->
+        {:error, :empty}
+
+      parent && is_nil(get(parent)) ->
+        {:error, {:no_parent, parent}}
+
+      model && Plane.Ymir.model_listed?(model) != true ->
+        {:error, {:model_refused, model}}
+
+      true ->
+        t =
+          Repo.insert!(%Thread{
+            id: Thread.new_id(),
+            title:
+              attrs[:title] ||
+                text |> String.split("\n", trim: true) |> List.first("") |> String.slice(0, 80),
+            trigger: "chat",
+            state: "queued",
+            parent_id: parent,
+            project_id: attrs[:project],
+            seat: attrs[:seat] || (parent && get(parent).seat) || Plane.Work.default_seat(),
+            model: model,
+            lanes: attrs[:lanes] || []
+          })
+
+        {:ok, _m} =
+          queue_message(t.id, text,
+            by: attrs[:by],
+            pasted: attrs[:pasted] || [],
+            request_id: attrs[:request_id]
+          )
+
+        if parent,
+          do:
+            event(parent, nil, "child.started", %{
+              "child" => t.id,
+              "summary" => "started child #{t.id}: #{t.title}"
+            })
+
+        announce(t)
+        {:ok, get(t.id)}
+    end
+  end
+
+  @doc "Queue a message. A thread that is idle or open takes it up again; a room's thread does not take messages."
+  def queue_message(thread_id, text, opts \\ []) do
+    t = get(thread_id)
+
+    cond do
+      is_nil(t) ->
+        {:error, :not_found}
+
+      t.room_id != nil and t.trigger != "chat" ->
+        {:error, :not_now}
+
+      true ->
+        m =
+          Repo.insert!(%Message{
+            id: Message.new_id(),
+            thread_id: t.id,
+            text: text,
+            pasted: opts[:pasted] || [],
+            mode: opts[:mode] || "queue",
+            by: opts[:by],
+            from_thread: opts[:from_thread],
+            request_id: opts[:request_id]
+          })
+
+        if t.state in ["waiting", "open", "archived"] do
+          t
+          |> Ecto.Changeset.change(state: "queued", reason: nil, verdict: nil, archived_at: nil)
+          |> Repo.update!()
+        end
+
+        event(t.id, nil, "user.message", %{
+          "message" => m.id,
+          "by" => m.by,
+          "summary" => String.slice(text, 0, 160)
+        })
+
+        announce(get(t.id))
+        {:ok, m}
+    end
+  end
+
+  def messages(thread_id, states \\ nil) do
+    q = from m in Message, where: m.thread_id == ^thread_id, order_by: [asc: m.inserted_at]
+    q = if states, do: where(q, [m], m.state in ^states), else: q
+    Repo.all(q)
+  end
+
+  def edit_message(thread_id, id, text), do: change_queued(thread_id, id, text: text)
+  def cancel_message(thread_id, id), do: change_queued(thread_id, id, state: "cancelled")
+
+  defp change_queued(thread_id, id, changes) do
+    case Repo.get(Message, id) do
+      %Message{thread_id: ^thread_id, state: "queued"} = m ->
+        {:ok, m |> Ecto.Changeset.change(changes) |> Repo.update!()}
+
+      %Message{thread_id: ^thread_id} ->
+        {:error, :not_now}
+
+      _ ->
+        {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Settle one turn of a chat thread. The agent said `done` (and its proofs hold): the thread is archived. It said
+  `fail`, or the turn crashed: the thread opens with the reason. It said nothing: the turn simply ended, and the
+  thread waits for its next message. A child that ends wakes its parent.
+  """
+  def finish_turn(%Run{} = run, result) do
+    now = DateTime.utc_now()
+    reason = result[:reason] && to_string(result[:reason])
+
+    run =
+      note_run(run,
+        ended_at: now,
+        exit_code: result[:exit_code],
+        outcome: if(result[:verdict] == :proven, do: "proven", else: reason)
+      )
+
+    if run.message_id do
+      Repo.update_all(from(m in Message, where: m.id == ^run.message_id),
+        set: [state: "sent", sent_at: now]
+      )
+    end
+
+    t = Repo.get!(Thread, run.thread_id)
+
+    event(t.id, run.id, "verdict", %{"verdict" => to_string(result[:verdict]), "reason" => reason})
+
+    t =
+      cond do
+        result[:verdict] == :proven ->
+          archive!(t, result[:summary] || "Done.", now)
+
+        reason == "no_verdict" ->
+          more? =
+            Repo.exists?(from m in Message, where: m.thread_id == ^t.id and m.state == "queued")
+
+          t =
+            t
+            |> Ecto.Changeset.change(state: if(more?, do: "queued", else: "waiting"))
+            |> Repo.update!()
+
+          announce(t)
+          t
+
+        true ->
+          open!(t, reason, result[:verdict_text] || verdict_text(reason, result))
+      end
+
+    if t.state in ["archived", "open"] and t.parent_id, do: wake_parent(t)
+    {String.to_atom(t.state), t}
+  end
+
+  @doc "A child ended: the parent gets one message saying so, and wakes if it was idle (plan 259 §15.2 row 4)."
+  def wake_parent(%Thread{parent_id: pid} = child) when is_binary(pid) do
+    line =
+      case child.state do
+        "archived" ->
+          "Child thread @#{child.id} (#{child.title}) finished: #{child.verdict}"
+
+        _ ->
+          "Child thread @#{child.id} (#{child.title}) stopped without proof (#{child.reason}): #{child.verdict}"
+      end
+
+    event(pid, nil, "child.finished", %{
+      "child" => child.id,
+      "state" => child.state,
+      "reason" => child.reason,
+      "summary" => line
+    })
+
+    queue_message(pid, "[from the plane] " <> line, by: "plane", from_thread: child.id)
+  end
+
+  def wake_parent(_), do: :ok
+
+  def set_flag(thread_id, field, value) when field in [:pinned, :hidden] do
+    case get(thread_id) do
+      nil -> {:error, :not_found}
+      t -> {:ok, t |> Ecto.Changeset.change([{field, value}]) |> Repo.update!()}
+    end
+  end
+
+  @doc "The next turn's model, effort or mode. A model the catalogue does not list is refused."
+  def settings(thread_id, %{} = s) do
+    t = get(thread_id)
+
+    cond do
+      is_nil(t) ->
+        {:error, :not_found}
+
+      s["model"] && Plane.Ymir.model_listed?(s["model"]) != true ->
+        {:error, {:model_refused, s["model"]}}
+
+      s["effort"] && s["effort"] not in ~w(low medium high) ->
+        {:error, :bad}
+
+      s["mode"] && s["mode"] not in ~w(ask plan act) ->
+        {:error, :bad}
+
+      true ->
+        {:ok,
+         t
+         |> Ecto.Changeset.change(
+           Enum.reject(
+             [model: s["model"], effort: s["effort"], mode: s["mode"]],
+             &is_nil(elem(&1, 1))
+           )
+         )
+         |> Repo.update!()}
+    end
+  end
+
+  def children(thread_id),
+    do: Repo.all(from t in Thread, where: t.parent_id == ^thread_id, order_by: t.inserted_at)
 
   # ── events ───────────────────────────────────────────────────────────────────────────────────
 
@@ -393,7 +673,8 @@ defmodule Plane.Threads do
   end
 
   defp pause_room(room_id, n) do
-    Plane.Rooms.pause(room_id, "paused by the plane: #{n} failed runs in a row")
+    _ = n
+    Plane.Rooms.pause(room_id, "three_failures")
   end
 
   @doc "The two lines an open thread shows: what failed, and what to do."

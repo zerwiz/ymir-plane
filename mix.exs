@@ -22,7 +22,7 @@ defmodule Plane.MixProject do
   end
 
   def application do
-    [mod: {Plane.Application, []}, extra_applications: [:logger, :runtime_tools]]
+    [mod: {Plane.Application, []}, extra_applications: [:logger, :runtime_tools, :inets, :ssl]]
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]

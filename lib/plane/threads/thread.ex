@@ -34,6 +34,17 @@ defmodule Plane.Threads.Thread do
     field :archived_at, :utc_datetime_usec
     field :dismissed_by, :string
     field :dismissed_at, :utc_datetime_usec
+    field :not_before, :utc_datetime_usec
+    field :model, :string
+    field :lanes, {:array, :string}, default: []
+    field :effort, :string
+    field :mode, :string
+    field :purpose, :string
+    field :pinned, :boolean, default: false
+    field :hidden, :boolean, default: false
+    field :session_ref, :string
+    field :branch, :string
+    field :worktree, :string
     timestamps()
   end
 

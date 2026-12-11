@@ -9,21 +9,30 @@ defmodule Plane.Application do
   def start(_type, _args) do
     Plane.Clock.mark_started()
 
-    children =
-      [
-        Plane.Repo,
-        {Phoenix.PubSub, name: Plane.PubSub}
-      ] ++
-        workers(:boot, [Plane.Boot]) ++
-        [
-          Plane.Runs.Supervisor,
-          {Oban, Application.fetch_env!(:ymir_plane, Oban)}
-        ] ++
-        workers(:loops, [Plane.Rooms.Loader, Plane.Scheduler]) ++
-        http_children()
+    role = Plane.Runner.role()
+
+    plane =
+      if role in [:plane, :both] do
+        [Plane.Repo, {Phoenix.PubSub, name: Plane.PubSub}] ++
+          workers(:boot, [Plane.Boot]) ++
+          [Plane.Runs.Supervisor, {Oban, Application.fetch_env!(:ymir_plane, Oban)}] ++
+          workers(:loops, [Plane.Rooms.Loader, Plane.Scheduler])
+      else
+        [Plane.Runs.Supervisor]
+      end
+
+    runner =
+      if Plane.Runner.enabled?() do
+        [{Task.Supervisor, name: Plane.Runner.Tasks}] ++
+          if(role == :runner, do: [Plane.Runner.Outbox], else: []) ++
+          workers(:runner_loop, [Plane.Runner.Loop])
+      else
+        []
+      end
+
+    children = plane ++ runner ++ if(role in [:plane, :both], do: http_children(), else: [])
 
     Application.put_env(:ymir_plane, :health_extra, &Plane.Web.Api.health_extra/0)
-
     Supervisor.start_link(children, strategy: :one_for_one, name: Plane.Supervisor)
   end
 

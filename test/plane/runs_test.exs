@@ -38,7 +38,7 @@ defmodule Plane.RunsTest do
     assert Enum.map(Threads.runs(t.id), & &1.attempt) == [1, 2, 3]
     room = Rooms.get("bad")
     assert room.paused
-    assert room.pause_reason =~ "3 failed runs in a row"
+    assert room.pause_reason == "three_failures"
   end
 
   test "a later success does not close an earlier failure", %{home: home} do

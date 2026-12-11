@@ -31,98 +31,13 @@ defmodule Plane.Runs do
     |> command_verdict()
   end
 
-  def execute(%Definition{kind: "agent"} = d, %Thread{} = t, %Run{} = run) do
-    alias Plane.Runner.{Prepare, Sandbox}
-
-    case Plane.Lanes.choose(d.lanes, d.model) do
-      {:error, reason, why} ->
-        Plane.Threads.event(t.id, run.id, "lane.refused", %{"summary" => why})
-
-        %{
-          verdict: :failed,
-          reason: if(reason == :model_refused, do: :lane_down, else: reason),
-          detail: why
-        }
-
-      {:ok, lane} ->
-        run =
-          Plane.Threads.note_run(run, lane: lane.lane, harness: lane.harness, model: lane.model)
-
-        run_dir = Prepare.run_folder(run.id, d)
-        {work, note} = Prepare.workspace(t.id, d, run_dir)
-        record_before = Plane.Runner.Proofs.snapshot(d.writer_def)
-
-        ctx = %{
-          model: lane.model,
-          workdir: work,
-          run_dir: run_dir,
-          prompt: Prepare.prompt(d),
-          system_append: Prepare.system_append(t.id),
-          skills: Enum.map(d.skills, &Path.join([run_dir, "skills", &1])),
-          session_dir: nil,
-          context_files: d.context_files
-        }
-
-        rw =
-          [run_dir, work] ++
-            Prepare.git_dirs(work) ++
-            Prepare.harness_state_dirs(lane.harness) ++ Enum.map(d.paths, &Plane.Home.expand/1)
-
-        {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: []})
-        {argv, session_ref} = Plane.Runs.Process.wrap(walled, run.id, d.memory_max)
-
-        Plane.Threads.event(t.id, run.id, "run.prepared", %{
-          "summary" => "lane #{lane.lane}, model #{lane.model}, walls #{walls}",
-          "lane" => lane.lane,
-          "model" => lane.model,
-          "walls" => walls,
-          "workspace" => note
-        })
-
-        args = %{
-          argv: argv,
-          session_ref: session_ref,
-          opening: lane.module.opening(ctx),
-          harness: lane.module,
-          run: run,
-          run_dir: run_dir,
-          caller: self(),
-          cd: work,
-          timeout_s: d.timeout_s,
-          writer_def: d.writer_def,
-          record_before: record_before,
-          env: %{
-            "PATH" => Prepare.path_env(run_dir),
-            "PLANE_RUN_DIR" => run_dir,
-            "PLANE_THREAD_ID" => t.id,
-            "PLANE_ROOM_ID" => d.id,
-            "PLANE_RUN_ID" => Integer.to_string(run.id)
-          }
-        }
-
-        case DynamicSupervisor.start_child(
-               Plane.Runs.Supervisor,
-               {Plane.Runner.AgentServer, args}
-             ) do
-          {:ok, pid} ->
-            await(pid, run.id, d.timeout_s)
-
-          {:error, {:spawn_failed, why}} ->
-            %{verdict: :failed, reason: :spawn_failed, detail: why}
-
-          {:error, other} ->
-            %{verdict: :failed, reason: :spawn_failed, detail: inspect(other)}
-        end
-        |> agent_verdict()
-    end
-  end
-
   def execute(%Definition{kind: kind}, _t, _run) do
-    %{verdict: :failed, reason: :not_supported, detail: "no lane for #{kind} rooms on this plane"}
+    %{
+      verdict: :failed,
+      reason: :not_supported,
+      detail: "a #{kind} room runs on its seat runner, not as a plane job"
+    }
   end
-
-  defp agent_verdict(%{verdict: _} = r), do: r
-  defp agent_verdict(r), do: Map.put(r, :verdict, :failed)
 
   defp await(pid, run_id, timeout_s) do
     ref = Process.monitor(pid)

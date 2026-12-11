@@ -35,7 +35,7 @@ defmodule Plane.AgentRunsTest do
 
     Loader.load_all()
     {:ok, t} = Threads.run_now(id)
-    drain()
+    run_seat()
     Threads.get(t.id)
   end
 
@@ -55,6 +55,79 @@ defmodule Plane.AgentRunsTest do
   test "a provider error that pi's own retry got past does not fail the run", %{home: home} do
     t = agent_room(home, "retried", "retried")
     assert {t.state, t.reason} == {"archived", nil}
+  end
+
+  test "a thread with a project works in a Yggdrasil worktree on eindri/<thread id>", %{
+    home: home
+  } do
+    clone = Path.join(home, "clone")
+    File.mkdir_p!(clone)
+    git = fn args -> {_, 0} = System.cmd("git", ["-C", clone | args], stderr_to_stdout: true) end
+    git.(["init", "-q", "-b", "main"])
+    File.write!(Path.join(clone, "README"), "x")
+    git.(["add", "README"])
+    git.(["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "init"])
+    System.put_env("FAKE_CLONE", clone)
+
+    Application.put_env(
+      :ymir_plane,
+      :project_target,
+      Path.expand("../support/fake-project-target", __DIR__)
+    )
+
+    on_exit(fn ->
+      System.delete_env("FAKE_CLONE")
+      Application.delete_env(:ymir_plane, :project_target)
+    end)
+
+    t = agent_room(home, "builder", "commit", "project: example-project")
+    assert {t.state, t.reason} == {"archived", nil}
+    assert t.verdict =~ "committed on eindri/#{t.id}"
+    {log, 0} = System.cmd("git", ["-C", clone, "log", "--oneline", "eindri/#{t.id}"])
+    assert log =~ "run"
+    prepared = Enum.find(Threads.events(t.id), &(&1.type == "run.prepared"))
+    assert prepared.data["workspace"]["branch"] == "eindri/#{t.id}"
+  end
+
+  test "the Claude Code lane: a room may name it; its done is judged like any other", %{
+    home: home
+  } do
+    System.put_env("PLANE_CLAUDE_BIN", Path.expand("../support/fake-claude", __DIR__))
+    on_exit(fn -> System.delete_env("PLANE_CLAUDE_BIN") end)
+
+    room!(
+      home,
+      "byclaude",
+      "id: byclaude\nkind: agent\nseat: { lanes: [claude-code], model: anthropic/claude-test }\nretry: { delays: [] }\n",
+      %{"prompt.md" => "MODE=done"}
+    )
+
+    Loader.load_all()
+    {:ok, t} = Threads.run_now("byclaude")
+    run_seat()
+    t = Threads.get(t.id)
+    assert {t.state, t.verdict} == {"archived", "Done: claude did it"}
+    [run] = Threads.runs(t.id)
+
+    assert {run.lane, run.harness, run.tokens_in, run.tokens_out} ==
+             {"claude-code", "claude-code", 250, 40}
+
+    assert Enum.any?(
+             Threads.events(t.id),
+             &(&1.type == "tool.call" and &1.data["tool"] == "Bash")
+           )
+
+    room!(
+      home,
+      "claudelimit",
+      "id: claudelimit\nkind: agent\nseat: { lanes: [claude-code], model: anthropic/claude-test }\nretry: { delays: [] }\n",
+      %{"prompt.md" => "MODE=limit"}
+    )
+
+    Loader.load_all()
+    {:ok, t} = Threads.run_now("claudelimit")
+    run_seat()
+    assert %{state: "open", reason: "lane_limit"} = Threads.get(t.id)
   end
 
   test "a killed harness opens as crash", %{home: home} do
@@ -116,7 +189,7 @@ defmodule Plane.AgentRunsTest do
 
     Loader.load_all()
     {:ok, t} = Threads.run_now("badmodel")
-    drain()
+    run_seat()
     t = Threads.get(t.id)
     assert {t.state, t.reason} == {"open", "lane_down"}
     assert t.verdict =~ "not in the catalogue"
@@ -135,7 +208,7 @@ defmodule Plane.AgentRunsTest do
 
     Loader.load_all()
     {:ok, t} = Threads.run_now("slowmind")
-    drain()
+    run_seat()
     assert %{state: "open", reason: "timeout"} = Threads.get(t.id)
   end
 

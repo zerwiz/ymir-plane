@@ -1,0 +1,16 @@
+#!/bin/sh
+# A stand-in for `claude -p --input-format stream-json --output-format stream-json` in tests.
+read -r first
+printf '%s' "$first" > "$PLANE_RUN_DIR/received"
+mode=$(printf '%s' "$first" | sed -n 's/.*MODE=\([a-z]*\).*/\1/p')
+ev() { printf '%s\n' "$1"; }
+ev '{"type":"system","subtype":"init","model":"claude-test"}'
+ev '{"type":"assistant","message":{"content":[{"type":"text","text":"On it."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"bilskirnir-run done"}}]}}'
+case "$mode" in
+  done) bilskirnir-run done --summary "claude did it" >/dev/null ;;
+  limit) ev '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude usage limit reached","usage":{"input_tokens":5,"output_tokens":0}}'; cat >/dev/null; exit 0 ;;
+esac
+ev '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"bilskirnir-run: done recorded.","is_error":false}]}}'
+ev '{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":200,"cache_read_input_tokens":50,"output_tokens":40},"total_cost_usd":0.01}'
+cat > /dev/null
+exit 0

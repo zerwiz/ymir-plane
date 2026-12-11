@@ -16,7 +16,7 @@ defmodule Plane.Harness.Pi do
     [bin, "--mode", "rpc", "--no-extensions", "--no-prompt-templates", "--no-themes"] ++
       model_args(ctx.model) ++
       if(ctx[:context_files] == true, do: [], else: ["--no-context-files"]) ++
-      session_args(ctx[:session_dir]) ++
+      session_args(ctx) ++
       Enum.flat_map(ctx[:skills] || [], &["--skill", &1]) ++
       if(ctx[:system_append] not in [nil, ""],
         do: ["--append-system-prompt", ctx.system_append],
@@ -27,8 +27,10 @@ defmodule Plane.Harness.Pi do
   defp model_args(nil), do: []
   defp model_args(m), do: ["--model", m]
 
-  defp session_args(nil), do: ["--no-session"]
-  defp session_args(dir), do: ["--session-dir", dir]
+  defp session_args(%{session_dir: dir, session_id: id}) when is_binary(dir) and is_binary(id),
+    do: ["--session-dir", dir, "--session-id", id]
+
+  defp session_args(_), do: ["--no-session"]
 
   @impl true
   def opening(ctx),

@@ -12,7 +12,7 @@ defmodule Plane.Rooms do
 
   def definition(%Room{definition: d}), do: Definition.from_stored(d)
 
-  def pause(id, reason \\ "paused by the operator") do
+  def pause(id, reason \\ "operator") do
     set_fields(id, paused: true, pause_reason: reason)
   end
 
