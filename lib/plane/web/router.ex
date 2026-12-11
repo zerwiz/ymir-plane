@@ -5,6 +5,7 @@ defmodule Plane.Web.Router do
 
       GET  /health
       GET  /rooms                         GET /rooms/:id          (with its newest threads)
+      GET  /rooms/:id/audit?from=&to=     every slot in the window has exactly one thread
       POST /rooms/:id/run                 POST /rooms/:id/pause   POST /rooms/:id/resume
       POST /rooms/reload
       GET  /threads?room=&state=&parent=&limit=
@@ -48,6 +49,18 @@ defmodule Plane.Web.Router do
           room: Api.room_detail(r),
           threads: Enum.map(Threads.list(room: id, limit: 50), &Api.thread/1)
         })
+    end
+  end
+
+  get "/rooms/:id/audit" do
+    with {:ok, from, _} <- DateTime.from_iso8601(conn.query_params["from"] || ""),
+         {:ok, to, _} <- DateTime.from_iso8601(conn.query_params["to"] || "") do
+      case Plane.Audit.slots(id, from, to) do
+        {:ok, r} -> json(conn, 200, r)
+        {:error, e} -> json(conn, 404, %{error: inspect(e)})
+      end
+    else
+      _ -> json(conn, 400, %{error: "audit needs from and to as ISO 8601 times"})
     end
   end
 

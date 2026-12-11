@@ -37,7 +37,13 @@ defmodule Plane.Runs.CommandServer do
         env: Enum.map(a[:env] || %{}, fn {k, v} -> {to_charlist(k), to_charlist(v)} end)
       ])
 
-    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    # A command that ends at once may close its port before we ask; its exit status is still in the mailbox.
+    os_pid =
+      case Port.info(port, :os_pid) do
+        {:os_pid, p} -> p
+        nil -> nil
+      end
+
     run = Threads.note_run(run, os_pid: os_pid, session_ref: session_ref)
     timer = Process.send_after(self(), :timeout, a[:timeout_s] * 1000)
 

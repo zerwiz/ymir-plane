@@ -27,8 +27,12 @@ defmodule Plane.SchedulerTest do
     slots = threads |> Enum.map(& &1.scheduled_for) |> Enum.sort(DateTime)
     expected = for i <- 0..143, do: DateTime.add(t0, i * 600, :second)
     assert slots == expected
-    assert Enum.all?(threads, &(&1.state == "archived"))
+    assert Enum.frequencies_by(threads, &{&1.state, &1.reason}) == %{{"archived", nil} => 144}
     assert Enum.all?(threads, &(&1.missed == []))
+
+    assert {:ok,
+            %{expected: 144, threads: 144, missing: [], doubled: [], verdict: "every slot once"}} =
+             Plane.Audit.slots("tick", t0, DateTime.add(t0, 143 * 600, :second))
   end
 
   test "a plane down for 35 minutes opens one catch-up thread with the missed slots written in it",
@@ -49,6 +53,9 @@ defmodule Plane.SchedulerTest do
 
     assert Rooms.get("late").next_due_at == utc("2026-12-12T00:50:00Z")
     assert Enum.any?(Threads.events(t.id), &(&1.type == "slot.missed"))
+
+    assert {:ok, %{expected: 4, threads: 1, missing: [], doubled: []}} =
+             Plane.Audit.slots("late", utc("2026-12-12T00:10:00Z"), utc("2026-12-12T00:40:00Z"))
   end
 
   test "two ticks for the same slot open one thread" do
