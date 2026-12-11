@@ -6,7 +6,10 @@ defmodule Plane.RunnerHttpTest do
 
   setup %{home: home} do
     support = Path.expand("../support", __DIR__)
-    port = 40_000 + :rand.uniform(9_000)
+    # A port the system says is free, not a guess.
+    {:ok, sock} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+    {:ok, port} = :inet.port(sock)
+    :gen_tcp.close(sock)
     System.put_env("PLANE_PI_BIN", Path.join(support, "fake-pi"))
     System.put_env("PLANE_STATE_DIR", Path.join(home, "state"))
     System.put_env("PLANE_OUTBOX_DIR", Path.join(home, "outbox"))
