@@ -38,6 +38,8 @@ ensure_env() {
 PLANE_DATABASE_URL=ecto://ymir_plane@localhost/ymir_plane
 PLANE_PORT=3897
 PLANE_BIND=127.0.0.1
+# Two schedulers: the plane is mostly idle (measured 2026-12-11: 120 MB with these, 139 MB with one per core).
+ELIXIR_ERL_OPTIONS=+S 2:2 +SDcpu 2:2 +SDio 4
 ENV
   say "wrote $PLANE_ENV_FILE"
 }

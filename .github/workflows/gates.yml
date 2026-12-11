@@ -53,3 +53,27 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash bin/gates/guards/pr-identity-guard.sh --ci
 
+
+  app:
+    # The plane itself: it compiles without warnings, is formatted, and its tests pass against a real PostgreSQL.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ymir_plane
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ymir_plane" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MIX_ENV: test
+      PLANE_TEST_DATABASE_URL: ecto://ymir_plane@localhost/ymir_plane_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with: { otp-version: "27.3", elixir-version: "1.18.4" }
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix test
