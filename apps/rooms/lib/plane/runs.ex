@@ -15,6 +15,7 @@ defmodule Plane.Runs do
       cd: workdir(d),
       timeout_s: d.timeout_s,
       memory_max: d.memory_max,
+      cpu_quota: d.cpu_quota,
       env: %{
         "PLANE_THREAD_ID" => t.id,
         "PLANE_ROOM_ID" => d.id,

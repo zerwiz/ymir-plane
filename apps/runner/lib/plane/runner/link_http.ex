@@ -67,8 +67,8 @@ defmodule Plane.Runner.Link.Http do
       })
 
   @impl true
-  def heartbeat(ids) do
-    post("/api/v1/runner/heartbeat", %{run_ids: ids})
+  def heartbeat(ids, status \\ %{}) do
+    post("/api/v1/runner/heartbeat", %{run_ids: ids, status: status})
     :ok
   end
 

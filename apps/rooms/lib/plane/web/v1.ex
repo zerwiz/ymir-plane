@@ -96,6 +96,11 @@ defmodule Plane.Web.V1 do
     ok(conn, %{needs: Wire.needs()})
   end
 
+  # Every seat of the fleet registry, with what its runner last said (plan 259 §15.11, the machines page; plan 409).
+  get "/seats" do
+    ok(conn, %{seats: Wire.seats()})
+  end
+
   get "/projects" do
     ok(conn, %{projects: Wire.projects()})
   end
@@ -328,7 +333,7 @@ defmodule Plane.Web.V1 do
   end
 
   post "/runner/heartbeat" do
-    Work.heartbeat(List.wrap(conn.body_params["run_ids"]))
+    Work.heartbeat(List.wrap(conn.body_params["run_ids"]), conn.body_params["status"] || %{})
     ok(conn, %{ok: true})
   end
 

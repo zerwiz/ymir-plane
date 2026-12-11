@@ -73,8 +73,10 @@ defmodule Plane.Runner.Loop do
 
   defp claim(s) do
     free = Runner.slots() - map_size(s.tasks)
+    pressure = Plane.Pressure.read()
+    s = say_pressure(s, pressure)
 
-    if free > 0 do
+    if free > 0 and not pressure.busy do
       orders =
         try do
           Runner.link().claim(Runner.seat(), free)
@@ -104,8 +106,28 @@ defmodule Plane.Runner.Loop do
     end
   end
 
-  defp heartbeat(%{tasks: t}) when map_size(t) == 0, do: :ok
-  defp heartbeat(s), do: Runner.link().heartbeat(Map.values(s.tasks))
+  defp heartbeat(s),
+    do:
+      Runner.link().heartbeat(
+        Map.values(s.tasks),
+        Map.put(s[:pressure] || %{}, :seat, Runner.seat())
+      )
+
+  # Busy is said once when it starts and once when it ends, never every tick (plan 404: a failure rings once).
+  defp say_pressure(s, p) do
+    was = get_in(s, [:pressure, :busy])
+
+    if p.busy and was != true,
+      do:
+        Logger.warning(
+          "plane runner: this seat is busy (#{p.why}); it claims nothing until it is not"
+        )
+
+    if not p.busy and was == true,
+      do: Logger.info("plane runner: this seat has room again; claiming")
+
+    Map.put(s, :pressure, p)
+  end
 
   @doc "Record what a live run must stop at the next start (its process and scope)."
   def mark(run_id, os_pid, session_ref) do

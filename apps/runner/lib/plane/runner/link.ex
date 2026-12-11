@@ -15,7 +15,7 @@ defmodule Plane.Runner.Link do
   @callback note(run_id :: integer(), changes :: map()) :: :ok
   @callback finish(run_id :: integer(), result :: map()) :: :ok
   @callback recover(run_ids :: [integer()]) :: :ok
-  @callback heartbeat(run_ids :: [integer()]) :: :ok
+  @callback heartbeat(run_ids :: [integer()], status :: map()) :: :ok
 end
 
 defmodule Plane.Runner.Link.Local do
@@ -45,5 +45,5 @@ defmodule Plane.Runner.Link.Local do
   def recover(ids), do: (Plane.Work.recover(ids) && :ok) || :ok
 
   @impl true
-  def heartbeat(ids), do: Plane.Work.heartbeat(ids)
+  def heartbeat(ids, status \\ %{}), do: Plane.Work.heartbeat(ids, status)
 end

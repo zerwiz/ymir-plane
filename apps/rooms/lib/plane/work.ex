@@ -181,7 +181,14 @@ defmodule Plane.Work do
     end
   end
 
-  def heartbeat(run_ids) when is_list(run_ids) do
+  def heartbeat(run_ids, status \\ %{})
+
+  def heartbeat(run_ids, status) when is_list(run_ids) do
+    status = Map.new(status || %{}, fn {k, v} -> {to_string(k), v} end)
+
+    if status["seat"],
+      do: Plane.SeatStatus.put(status["seat"], Map.put(status, "live_runs", length(run_ids)))
+
     Repo.update_all(from(r in Run, where: r.id in ^run_ids and is_nil(r.ended_at)),
       set: [heartbeat_at: DateTime.utc_now()]
     )

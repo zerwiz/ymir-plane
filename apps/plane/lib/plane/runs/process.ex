@@ -32,10 +32,15 @@ defmodule Plane.Runs.Process do
   def scope_name(run_id), do: "plane-run-#{run_id}.scope"
 
   @doc "The argv to spawn, and the session_ref to record."
-  def wrap(argv, run_id, memory_max) do
+  def wrap(argv, run_id, memory_max, cpu_quota \\ nil) do
     case mode() do
       :scope ->
         name = scope_name(run_id)
+
+        # A run takes a smaller share of the CPU than the desk (CPUWeight 50 of 100), and its quota when the room has one.
+        cpu =
+          ["-p", "CPUWeight=" <> System.get_env("PLANE_RUN_CPU_WEIGHT", "50")] ++
+            if(cpu_quota, do: ["-p", "CPUQuota=" <> cpu_quota], else: [])
 
         {[
            "systemd-run",
@@ -45,9 +50,9 @@ defmodule Plane.Runs.Process do
            "--collect",
            "--unit=" <> name,
            "-p",
-           "MemoryMax=" <> memory_max,
-           "--"
-         ] ++ argv, name}
+           "MemoryMax=" <> memory_max
+         ] ++
+           cpu ++ ["--"] ++ argv, name}
 
       :group ->
         {["setsid", "--wait"] ++ argv, nil}

@@ -83,7 +83,7 @@ defmodule Plane.Runner.Exec do
         Prepare.harness_state_dirs(lane.harness) ++ Enum.map(d.paths, &Plane.Home.expand/1)
 
     {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: []})
-    {argv, session_ref} = Plane.Runs.Process.wrap(walled, run_id, d.memory_max)
+    {argv, session_ref} = Plane.Runs.Process.wrap(walled, run_id, d.memory_max, d.cpu_quota)
 
     link.event(
       thread_id,

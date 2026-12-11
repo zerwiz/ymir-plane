@@ -43,6 +43,8 @@ defmodule Plane.Rooms.Definition do
     harness: nil,
     timeout_s: 1800,
     memory_max: "1G",
+    cpu_quota: nil,
+    heavy: false,
     retry_delays_s: [30, 60],
     pause_after: 3
   ]
@@ -71,6 +73,7 @@ defmodule Plane.Rooms.Definition do
          {:ok, prompt_file, prompt_bytes} <- prompt(doc["kind"], dir, doc["prompt"]),
          :ok <- known(:project, doc["project"], ctx[:projects]),
          :ok <- known(:seat, seat["machine"], ctx[:seats]),
+         :ok <- not_heavy_on_heart(seat, ctx[:seats]),
          :ok <- skills_known(List.wrap(doc["skills"])) do
       hash = :crypto.hash(:sha256, [raw, prompt_bytes || ""]) |> Base.encode16(case: :lower)
 
@@ -99,6 +102,8 @@ defmodule Plane.Rooms.Definition do
          paths: List.wrap(doc["paths"]) |> Enum.map(&to_string/1),
          timeout_s: timeout,
          memory_max: to_string(seat["memory_max"] || "1G"),
+         cpu_quota: seat["cpu"] && to_string(seat["cpu"]),
+         heavy: seat["heavy"] == true,
          fresh_within_s: fresh,
          retry_delays_s: delays,
          pause_after: pause_after
@@ -257,6 +262,23 @@ defmodule Plane.Rooms.Definition do
       missing -> {:error, "unknown skill(s): #{Enum.join(missing, ", ")}"}
     end
   end
+
+  # Heavy work is never placed on the heart (plan 411, plan 409).
+  defp not_heavy_on_heart(%{"heavy" => true, "machine" => m}, seats)
+       when is_binary(m) and is_map(seats) do
+    roles = get_in(seats, [m, :roles]) || []
+
+    if "heart" in roles,
+      do:
+        {:error,
+         "a heavy room is never placed on the heart (#{m}); place it on a forge or dev seat"},
+      else: :ok
+  end
+
+  defp not_heavy_on_heart(%{"heavy" => true}, _),
+    do: {:error, "a heavy room must name its seat (seat.machine), and never the heart"}
+
+  defp not_heavy_on_heart(_, _), do: :ok
 
   defp known(_what, nil, _), do: :ok
 

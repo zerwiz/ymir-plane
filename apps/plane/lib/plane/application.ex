@@ -11,6 +11,7 @@ defmodule Plane.Application do
         [
           Plane.Repo,
           {Phoenix.PubSub, name: Plane.PubSub},
+          Plane.SeatStatus,
           {Oban, Application.fetch_env!(:plane, Oban)}
         ]
       else

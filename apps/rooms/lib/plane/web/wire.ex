@@ -49,6 +49,12 @@ defmodule Plane.Web.Wire do
           },
       timeout: d["timeout_s"],
       needs: d["needs"] || [],
+      budget: %{
+        memory_max: d["memory_max"],
+        cpu_quota: d["cpu_quota"],
+        timeout: d["timeout_s"],
+        heavy: d["heavy"] == true
+      },
       command: d["command"],
       model: d["model"]
     })
@@ -388,6 +394,36 @@ defmodule Plane.Web.Wire do
       end
 
     Enum.sort_by(open ++ paused ++ stale, & &1.since, {:asc, DateTime})
+  end
+
+  def seats do
+    said = Plane.SeatStatus.all()
+    fleet = Plane.Seats.all()
+
+    for name <- Enum.uniq(Map.keys(fleet) ++ Map.keys(said)) |> Enum.sort() do
+      r = said[name] || %{}
+      f = fleet[name] || %{}
+      seen = r["seen_at"]
+      fresh = seen && DateTime.diff(DateTime.utc_now(), seen) < 60
+
+      %{
+        name: name,
+        roles: f[:roles] || [],
+        registry_state: f[:state],
+        runner:
+          cond do
+            is_nil(seen) -> "not_set"
+            fresh -> "live"
+            true -> "silent"
+          end,
+        seen_at: seen,
+        busy: r["busy"],
+        why: r["why"],
+        free_mb: r["free_mb"],
+        load_per_core: r["load_per_core"],
+        live_runs: r["live_runs"]
+      }
+    end
   end
 
   def projects do

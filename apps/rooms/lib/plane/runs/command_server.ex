@@ -25,7 +25,9 @@ defmodule Plane.Runs.CommandServer do
 
   defp start(a, run, caller) do
     ref = Process.monitor(caller)
-    {[exe | args], session_ref} = Plane.Runs.Process.wrap(a.argv, run.id, a[:memory_max] || "1G")
+
+    {[exe | args], session_ref} =
+      Plane.Runs.Process.wrap(a.argv, run.id, a[:memory_max] || "1G", a[:cpu_quota])
 
     port =
       Port.open({:spawn_executable, System.find_executable(exe) || exe}, [
