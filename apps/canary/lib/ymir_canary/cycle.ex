@@ -5,7 +5,13 @@ defmodule YmirCanary.Cycle do
   """
   alias YmirCanary.{Probes, Record, Road}
 
-  @services [arm: "the arm", bridge: "the well bridge", doors: "the record doors", honcho: "honcho"]
+  @services [
+    arm: "the arm",
+    bridge: "the well bridge",
+    doors: "the record doors",
+    honcho: "honcho",
+    home: "the home door"
+  ]
 
   @road [
     dispatch: "dispatch (eindri-start)",
@@ -27,6 +33,7 @@ defmodule YmirCanary.Cycle do
     bridge: "06-069-runtime-the-well-answers-on-every-role-a-pho",
     doors: "01-011-memory-the-well-door-for-every-harness",
     honcho: "01-003-memory-the-well-mimirsbrunn-engram-one-long-",
+    home: "02-143-the-home-lives-on-the-heart",
     dispatch: "02-114-hand-a-brief-to-a-worker",
     work: "00-008-workers-eindri-isolated-sub-agents-complex-w",
     report: "02-119-a-reply-names-its-message",

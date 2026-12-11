@@ -1,5 +1,6 @@
 defmodule YmirCanary.Probes do
   @moduledoc "The long-lived services. Each answers {:ok, detail} or {:error, reason in plain words}."
+  alias YmirCanary.Shell
 
   @doc """
   The arm is held only when somebody can receive a wake: a live holder, a fresh heartbeat, AND a live
@@ -97,6 +98,20 @@ defmodule YmirCanary.Probes do
   def honcho(cfg) do
     with {:ok, _} <- get(cfg.honcho_url, "honcho"), do: {:ok, "honcho answers"}
   end
+
+  @doc """
+  The home (plan 126): a write from this seat lands on the heart within this cycle, nothing waits in
+  the journal, and the seat's backup is fresh. The door says which in one sentence; a fleet that has
+  not switched the door on passes.
+  """
+  def home(cfg) do
+    case Shell.run("bash", [cfg.home_door, "check"], timeout_s: 15) do
+      {:ok, said} -> {:ok, last_line(said)}
+      {:error, reason} -> {:error, last_line(to_string(reason))}
+    end
+  end
+
+  defp last_line(text), do: text |> String.trim() |> String.split("\n") |> List.last()
 
   defp get(url, what) do
     request = {String.to_charlist(url), []}

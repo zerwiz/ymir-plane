@@ -8,7 +8,7 @@ defmodule YmirCanary.Config do
     :root, :state, :machine, :seat_key, :project,
     :bridge_url, :doors_url, :honcho_url,
     :eindri_start, :reply, :engine, :notify, :gh, :git,
-    :repo, :base, :kind, :gimle, :home, :home_sync, :heart,
+    :repo, :base, :kind, :gimle, :home, :home_sync, :home_door, :heart,
     ssh: "ssh",
     heartbeat_stale_s: 60,
     interval_ms: 3_600_000,
@@ -72,6 +72,7 @@ defmodule YmirCanary.Config do
       gimle: gimle,
       home: Path.dirname(state),
       home_sync: Path.join(root, "bin/vault/home-sync.sh"),
+      home_door: Path.join(root, "bin/vault/home-door.sh"),
       # where the judge sits, when that is another machine
       heart: if(!here? && row["user"] && row["tailnet"], do: "#{row["user"]}@#{row["tailnet"]}"),
       deliver_every: int(env("YMIR_CANARY_DELIVER_EVERY"), 0)

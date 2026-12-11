@@ -41,6 +41,7 @@ defmodule YmirCanary.CycleTest do
         eindri_start: eindri(dir, state, :delivers),
         engine: engine,
         notify: notify,
+        home_door: script(dir, "home-door.sh", ~s(echo 'a write lands on the heart and the backup is fresh'\n)),
         git: "true",
         gh: "false",
         poll_ms: 20,
@@ -63,6 +64,14 @@ defmodule YmirCanary.CycleTest do
     assert result.broken == nil, YmirCanary.report(result)
     refute File.exists?(ctx.alerts)
     assert %{"green" => true, "needs_you" => []} = gimle_record(ctx)
+  end
+
+  test "writes waiting in the journal are a Needs you row", ctx do
+    door = script(ctx.dir, "home-down.sh", ~s|echo "3 write(s) wait in this seat's journal"; exit 1\n|)
+    Cycle.run(%{ctx.cfg | home_door: door}, deliver: false)
+
+    assert %{"green" => false, "needs_you" => [%{"link" => "home", "detail" => detail}]} = gimle_record(ctx)
+    assert detail =~ "3 write(s) wait"
   end
 
   test "every row of the record names a catalogue entry that exists", ctx do
