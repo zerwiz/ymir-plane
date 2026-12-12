@@ -106,12 +106,24 @@ defmodule Plane.Runner.Loop do
     end
   end
 
-  defp heartbeat(s),
-    do:
-      Runner.link().heartbeat(
-        Map.values(s.tasks),
-        Map.put(s[:pressure] || %{}, :seat, Runner.seat())
-      )
+  defp heartbeat(s) do
+    s.tasks
+    |> Map.values()
+    |> Runner.link().heartbeat(Map.put(s[:pressure] || %{}, :seat, Runner.seat()))
+    |> deliver_stops()
+  end
+
+  @doc "The operator asked these runs to stop or be interrupted: tell each live run on this seat."
+  def deliver_stops(stops) when is_list(stops) do
+    for %{"run_id" => id, "kind" => kind} <- stops,
+        [{pid, _}] <- [Registry.lookup(Plane.Runner.Live, id)] do
+      GenServer.cast(pid, {:stop, kind})
+    end
+
+    :ok
+  end
+
+  def deliver_stops(_), do: :ok
 
   # Busy is said once when it starts and once when it ends, never every tick (plan 404: a failure rings once).
   defp say_pressure(s, p) do

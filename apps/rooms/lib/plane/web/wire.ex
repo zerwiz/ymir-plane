@@ -293,12 +293,22 @@ defmodule Plane.Web.Wire do
       "queued" -> "working"
       "open" -> "needs_you"
       "waiting" -> "idle"
+      "paused" -> "sleeping"
       _ -> "idle"
     end
   end
 
   defp actions(%Thread{} = t) do
     chat? = t.trigger == "chat"
+
+    controls =
+      case t.state do
+        "running" -> ["stop", "interrupt", "pause"]
+        s when s in ["queued", "waiting"] -> ["stop", "pause"]
+        "paused" -> ["resume"]
+        "open" -> if(t.reason == "stopped", do: ["resume"], else: [])
+        _ -> []
+      end
 
     base =
       case t.state do
@@ -316,6 +326,7 @@ defmodule Plane.Web.Wire do
       end
 
     base ++
+      controls ++
       if(chat? and t.state != "running",
         do: ["send", "set_model", "set_effort", "set_mode"],
         else: []

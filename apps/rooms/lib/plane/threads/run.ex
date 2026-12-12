@@ -20,6 +20,7 @@ defmodule Plane.Threads.Run do
     field :executor, :string
     field :heartbeat_at, :utc_datetime_usec
     field :message_id, :string
+    field :stop_request, :string
     timestamps()
   end
 end

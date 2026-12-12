@@ -14,6 +14,7 @@ defmodule Plane.Threads.Message do
     field :from_thread, :string
     field :request_id, :string
     field :sent_at, :utc_datetime_usec
+    field :priority, :integer, default: 0
     timestamps()
   end
 

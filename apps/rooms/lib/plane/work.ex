@@ -28,7 +28,7 @@ defmodule Plane.Work do
         from t in Thread,
           left_join: r in Room,
           on: r.id == t.room_id,
-          where: t.state == "queued" and t.seat == ^seat,
+          where: t.state == "queued" and t.seat == ^seat and not t.held,
           where: is_nil(t.not_before) or t.not_before <= ^now,
           where: is_nil(t.room_id) or r.kind == "agent",
           order_by: [asc: t.inserted_at],
@@ -107,7 +107,7 @@ defmodule Plane.Work do
     Repo.one(
       from m in Message,
         where: m.thread_id == ^thread_id and m.state == "queued",
-        order_by: [asc: m.inserted_at, asc: m.id],
+        order_by: [desc: m.priority, asc: m.inserted_at, asc: m.id],
         limit: 1
     )
   end
@@ -185,6 +185,8 @@ defmodule Plane.Work do
   def heartbeat(run_ids, status \\ %{})
 
   def heartbeat(run_ids, status) when is_list(run_ids) do
+    stops = stops_for(run_ids)
+
     status = Map.new(status || %{}, fn {k, v} -> {to_string(k), v} end)
 
     if status["seat"],
@@ -194,7 +196,18 @@ defmodule Plane.Work do
       set: [heartbeat_at: DateTime.utc_now()]
     )
 
-    :ok
+    stops
+  end
+
+  @doc "Runs the operator asked to stop or interrupt, for the runner that holds them: `[%{run_id, kind}]`."
+  def stops_for([]), do: []
+
+  def stops_for(run_ids) do
+    Repo.all(
+      from r in Run,
+        where: r.id in ^run_ids and is_nil(r.ended_at) and not is_nil(r.stop_request),
+        select: %{"run_id" => r.id, "kind" => r.stop_request}
+    )
   end
 
   @doc "Settle a run a runner finished. A second finish of the same run changes nothing."

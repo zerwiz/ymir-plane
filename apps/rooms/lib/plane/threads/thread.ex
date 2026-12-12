@@ -10,7 +10,7 @@ defmodule Plane.Threads.Thread do
   """
   use Ecto.Schema
 
-  @states ~w(queued running waiting open archived)
+  @states ~w(queued running waiting paused open archived)
   @active ~w(queued running waiting)
   def states, do: @states
   def active_states, do: @active
@@ -52,6 +52,7 @@ defmodule Plane.Threads.Thread do
     field :decision_id, :string
     field :lane, :string
     field :limit_wait_s, :integer, default: 0
+    field :held, :boolean, default: false
     timestamps()
   end
 

@@ -205,13 +205,20 @@ defmodule Plane.Threads do
       {:archived, t}
     else
       # A provider's limit is not the room's failure: it costs a delay, never a run, and never pauses the room.
-      failures = if reason == "lane_limit", do: 0, else: room_failure(t.room_id)
+      failures =
+        if reason in ["lane_limit", "stopped", "interrupted"],
+          do: 0,
+          else: room_failure(t.room_id)
+
       delays = d.retry_delays_s
       paused? = t.room_id != nil and failures >= d.pause_after
 
       cond do
         reason == "lane_limit" ->
           after_limit(t, run, result, d.lanes)
+
+        reason in ["stopped", "interrupted"] ->
+          {:open, open!(t, "stopped", verdict_text("stopped", result))}
 
         reason in @retryable and run.attempt <= length(delays) and not paused? ->
           delay = Enum.at(delays, run.attempt - 1)
@@ -523,9 +530,15 @@ defmodule Plane.Threads do
             request_id: opts[:request_id]
           })
 
-        if t.state in ["waiting", "open", "archived"] do
+        if t.state in ["waiting", "open", "archived", "paused"] do
           t
-          |> Ecto.Changeset.change(state: "queued", reason: nil, verdict: nil, archived_at: nil)
+          |> Ecto.Changeset.change(
+            state: "queued",
+            reason: nil,
+            verdict: nil,
+            archived_at: nil,
+            held: false
+          )
           |> Repo.update!()
         end
 
@@ -601,6 +614,21 @@ defmodule Plane.Threads do
 
     t =
       cond do
+        reason == "stopped" ->
+          open!(t, "stopped", verdict_text("stopped", result))
+
+        reason == "interrupted" ->
+          t =
+            t
+            |> Ecto.Changeset.change(
+              state: if(t.held, do: "paused", else: "waiting"),
+              reason: nil
+            )
+            |> Repo.update!()
+
+          announce(t)
+          t
+
         reason == "lane_limit" ->
           lanes = if t.lanes in [nil, []], do: ["pi"], else: t.lanes
 
@@ -620,10 +648,14 @@ defmodule Plane.Threads do
           more? =
             Repo.exists?(from m in Message, where: m.thread_id == ^t.id and m.state == "queued")
 
-          t =
-            t
-            |> Ecto.Changeset.change(state: if(more?, do: "queued", else: "waiting"))
-            |> Repo.update!()
+          next =
+            cond do
+              t.held -> "paused"
+              more? -> "queued"
+              true -> "waiting"
+            end
+
+          t = t |> Ecto.Changeset.change(state: next) |> Repo.update!()
 
           announce(t)
           t
@@ -687,6 +719,141 @@ defmodule Plane.Threads do
 
   def system?(%Thread{room_id: nil, trigger: tr}), do: tr not in ["chat"]
   def system?(_), do: false
+
+  # ── the handles on the queue (plan 259 §15.4 C13, §15.11 row 7) ──
+
+  @doc """
+  Stop (`:stop`) or interrupt (`:interrupt`) a thread. A live run is asked to end through its runner's heartbeat;
+  stop opens the thread as `stopped` (its history kept, the queue held); interrupt ends the turn and waits for the
+  next message. A thread not yet started is settled at once.
+  """
+  def stop(thread_id, kind, who) when kind in [:stop, :interrupt] do
+    case get(thread_id) do
+      nil ->
+        {:error, :not_found}
+
+      %Thread{state: "running"} = t ->
+        {n, _} =
+          Repo.update_all(from(r in Run, where: r.thread_id == ^t.id and is_nil(r.ended_at)),
+            set: [stop_request: to_string(kind)]
+          )
+
+        event(t.id, nil, "operator.action", %{
+          "action" => to_string(kind),
+          "by" => who,
+          "summary" => "#{kind} asked by #{who}"
+        })
+
+        if n > 0, do: {:ok, t}, else: {:error, :not_now}
+
+      %Thread{state: s} = t when s in ["queued", "waiting"] ->
+        event(t.id, nil, "operator.action", %{
+          "action" => to_string(kind),
+          "by" => who,
+          "summary" => "#{kind} by #{who}"
+        })
+
+        t =
+          if kind == :stop,
+            do: open!(t, "stopped", verdict_text("stopped", %{})),
+            else: t |> Ecto.Changeset.change(state: "waiting") |> Repo.update!()
+
+        announce(t)
+        {:ok, t}
+
+      _ ->
+        {:error, :not_now}
+    end
+  end
+
+  @doc "Hold a thread after its current turn (pause)."
+  def hold(thread_id, who) do
+    case get(thread_id) do
+      %Thread{state: s} = t when s in ["queued", "waiting", "running"] ->
+        state = if s == "running", do: s, else: "paused"
+        t = t |> Ecto.Changeset.change(held: true, state: state) |> Repo.update!()
+
+        event(t.id, nil, "operator.action", %{
+          "action" => "pause",
+          "by" => who,
+          "summary" => "paused by #{who}"
+        })
+
+        announce(t)
+        {:ok, t}
+
+      nil ->
+        {:error, :not_found}
+
+      _ ->
+        {:error, :not_now}
+    end
+  end
+
+  @doc "Let a paused or stopped thread go on (resume)."
+  def resume(thread_id, who) do
+    case get(thread_id) do
+      %Thread{} = t
+      when t.state == "paused" or (t.state == "open" and t.reason == "stopped") or t.held ->
+        more? =
+          Repo.exists?(from m in Message, where: m.thread_id == ^t.id and m.state == "queued")
+
+        room? = t.room_id != nil and t.trigger != "chat"
+
+        next =
+          cond do
+            t.state == "running" -> "running"
+            more? or room? -> "queued"
+            true -> "waiting"
+          end
+
+        t =
+          t
+          |> Ecto.Changeset.change(held: false, state: next, reason: nil, verdict: nil)
+          |> Repo.update!()
+
+        if next == "queued" and room? and Plane.Rooms.get(t.room_id).kind != "agent" do
+          attempt =
+            (Repo.one(from r in Run, where: r.thread_id == ^t.id, select: max(r.attempt)) || 0) +
+              1
+
+          {:ok, _} = Oban.insert(Plane.Jobs.RunThread.new(%{thread_id: t.id, attempt: attempt}))
+        end
+
+        event(t.id, nil, "operator.action", %{
+          "action" => "resume",
+          "by" => who,
+          "summary" => "resumed by #{who}"
+        })
+
+        announce(t)
+        {:ok, t}
+
+      nil ->
+        {:error, :not_found}
+
+      _ ->
+        {:error, :not_now}
+    end
+  end
+
+  @doc "Send a queued message now: it goes to the front of the queue."
+  def send_now(thread_id, id) do
+    case Repo.get(Message, id) do
+      %Message{thread_id: ^thread_id, state: "queued"} = m ->
+        top =
+          Repo.one(from x in Message, where: x.thread_id == ^thread_id, select: max(x.priority)) ||
+            0
+
+        {:ok, m |> Ecto.Changeset.change(priority: top + 1) |> Repo.update!()}
+
+      %Message{thread_id: ^thread_id} ->
+        {:error, :not_now}
+
+      _ ->
+        {:error, :not_found}
+    end
+  end
 
   def set_flag(thread_id, field, value) when field in [:pinned, :hidden] do
     case get(thread_id) do
@@ -851,6 +1018,9 @@ defmodule Plane.Threads do
 
       "not_supported" ->
         "This room's kind cannot run on this plane yet#{detail && ": " <> detail}.\nDismiss it, or pause the room until the lane exists."
+
+      "stopped" ->
+        "You stopped this run; its history is kept.\nSend a message or resume it to go on."
 
       "lane_limit" ->
         "Every lane this room may use is at its provider's limit#{detail && ": " <> detail}.\nIt retries by itself; if it stays open, add a second lane to the room."

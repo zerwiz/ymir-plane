@@ -47,6 +47,8 @@ defmodule Plane.Runner.AgentServer do
           end
 
         run = %{a.run | os_pid: os_pid}
+        # The operator's stop reaches the run by its id (plan 259 C13).
+        Registry.register(Plane.Runner.Live, run.id, nil)
         a.link.note(run.id, %{"os_pid" => os_pid, "session_ref" => a.session_ref})
         Plane.Runner.Loop.mark(run.id, os_pid, a.session_ref)
         Port.command(port, a.opening)
@@ -99,6 +101,17 @@ defmodule Plane.Runner.AgentServer do
   end
 
   def handle_info(_, s), do: {:noreply, s}
+
+  @impl true
+  def handle_cast({:stop, kind}, s) do
+    stop_tree(s)
+
+    finish(s, %{
+      verdict: :failed,
+      reason: if(kind == "interrupt", do: :interrupted, else: :stopped),
+      exit_code: nil
+    })
+  end
 
   # ── output ──
 

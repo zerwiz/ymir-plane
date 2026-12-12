@@ -304,9 +304,44 @@ defmodule Plane.Web.V1 do
     end)
   end
 
+  for {verb, kind} <- [{"stop", :stop}, {"interrupt", :interrupt}] do
+    post "/threads/:id/#{verb}" do
+      write(conn, unquote(verb), id, fn ->
+        case Threads.stop(id, unquote(kind), actor(conn)) do
+          {:ok, _} ->
+            {:ok, %{"message" => "Asked thread #{id} to #{unquote(verb)}.", "thread_id" => id}}
+
+          {:error, :not_found} ->
+            {:error, {404, "not_found", "There is no thread #{id}."}}
+
+          {:error, :not_now} ->
+            {:error, {409, "not_now", "Thread #{id} has no turn to #{unquote(verb)}."}}
+        end
+      end)
+    end
+  end
+
+  post "/threads/:id/pause" do
+    write(conn, "pause", id, fn ->
+      hold_act(Threads.hold(id, actor(conn)), "Thread #{id} holds after its current turn.", id)
+    end)
+  end
+
+  post "/threads/:id/resume" do
+    write(conn, "resume", id, fn ->
+      hold_act(Threads.resume(id, actor(conn)), "Thread #{id} goes on.", id)
+    end)
+  end
+
+  post "/threads/:id/queue/:msg/send_now" do
+    write(conn, "send_now", msg, fn ->
+      queue_act(Threads.send_now(id, msg), "That message is next.", id)
+    end)
+  end
+
   # Contract routes that wait for later steps of plan 259 (§15.4.4): said plainly, never faked.
   for path <-
-        ~w(/threads/:id/stop /threads/:id/interrupt /threads/:id/pause /threads/:id/resume /threads/:id/fork /threads/:id/move /threads/:id/plan/approve /threads/:id/plan/reject /threads/:id/questions/:q/answer /secret-requests/:id/fulfilled) do
+        ~w(/threads/:id/fork /threads/:id/move /threads/:id/plan/approve /threads/:id/plan/reject /threads/:id/questions/:q/answer /secret-requests/:id/fulfilled) do
     post path do
       err(
         conn,
@@ -333,8 +368,10 @@ defmodule Plane.Web.V1 do
   end
 
   post "/runner/heartbeat" do
-    Work.heartbeat(List.wrap(conn.body_params["run_ids"]), conn.body_params["status"] || %{})
-    ok(conn, %{ok: true})
+    stops =
+      Work.heartbeat(List.wrap(conn.body_params["run_ids"]), conn.body_params["status"] || %{})
+
+    ok(conn, %{ok: true, stops: stops})
   end
 
   post "/runner/report" do
@@ -412,6 +449,14 @@ defmodule Plane.Web.V1 do
 
   defp thread_act({:error, {:not_open, s}}, _),
     do: {:error, {409, "not_now", "The thread is #{s}, not open."}}
+
+  defp hold_act({:ok, _}, msg, id), do: {:ok, %{"message" => msg, "thread_id" => id}}
+
+  defp hold_act({:error, :not_found}, _, id),
+    do: {:error, {404, "not_found", "There is no thread #{id}."}}
+
+  defp hold_act({:error, :not_now}, _, id),
+    do: {:error, {409, "not_now", "Thread #{id} cannot do that now."}}
 
   defp queue_act({:ok, _}, msg, id), do: {:ok, %{"message" => msg, "thread_id" => id}}
 

@@ -8,6 +8,7 @@ defmodule Plane.Runner.Application do
     children =
       if Role.runner?() do
         [
+          {Registry, keys: :unique, name: Plane.Runner.Live},
           {Task.Supervisor, name: Plane.Runner.Tasks},
           {DynamicSupervisor, name: Plane.Runner.Runs, strategy: :one_for_one}
         ] ++

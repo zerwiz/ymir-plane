@@ -68,8 +68,10 @@ defmodule Plane.Runner.Link.Http do
 
   @impl true
   def heartbeat(ids, status \\ %{}) do
-    post("/api/v1/runner/heartbeat", %{run_ids: ids, status: status})
-    :ok
+    case post("/api/v1/runner/heartbeat", %{run_ids: ids, status: status}) do
+      {:ok, %{"stops" => stops}} when is_list(stops) -> stops
+      _ -> []
+    end
   end
 
   @doc "Send one outbox entry. `:ok` means the plane took it (or had it already)."
