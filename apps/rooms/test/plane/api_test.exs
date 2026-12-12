@@ -73,6 +73,10 @@ defmodule Plane.ApiTest do
     assert {200, _} = call(:post, "/api/v1/rooms/api/resume", %{})
     assert {404, %{"error" => %{"code" => "not_found"}}} = call(:get, "/api/v1/rooms/nope")
     assert {400, _} = call(:get, "/api/v1/threads/#{tid}/file?path=../../etc/passwd")
+    # the refusal does not depend on the thread: a `..` asked of no thread is still a bad request
+    assert {400, %{"error" => %{"code" => "bad_path"}}} =
+             call(:get, "/api/v1/threads/no-such-thread/file?path=../../etc/passwd")
+    assert {404, %{"error" => %{"code" => "not_found"}}} = call(:get, "/api/v1/threads/no-such-thread/file?path=README.md")
     assert {200, %{"state" => "none"}} = call(:get, "/api/v1/threads/#{tid}/pr")
     assert {200, %{"needs" => []}} = call(:get, "/api/v1/needs")
 
