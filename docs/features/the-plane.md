@@ -128,3 +128,13 @@ read), `PLANE_YMIR_RUNTIME` (where Ymir's catalogue and project road live).
 `PLANE_ARM=watch` or `supervise` in `plane.env` (default `off`). Every minute the plane asks Ymir's
 `bin/seat/arm-seat.sh status`; in `supervise` a lost arm is seated again with `arm-seat.sh ensure`. A loss it mended
 is an archived thread that names it; a loss that stays is an open thread and one alert; its return is said once.
+
+## A runner on another seat
+
+```bash
+bin/plane/install.sh runner            # this seat's runner, reaching the heart's plane over the tailnet
+bin/plane/install.sh runner-uninstall
+```
+
+It carries this seat's record-door token; the heart's ward checks it and tells the plane which seat called
+(`PLANE_TRUST_DOOR_WARD=1` on the heart). A seat claims only the work placed on it.

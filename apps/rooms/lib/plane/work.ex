@@ -227,6 +227,13 @@ defmodule Plane.Work do
     )
   end
 
+  @doc "Do these runs all belong to this executor? (a seat reports only on its own runs)"
+  def runs_of_executor?([], _), do: true
+
+  def runs_of_executor?(ids, executor) do
+    Repo.aggregate(from(r in Run, where: r.id in ^ids and r.executor != ^executor), :count) == 0
+  end
+
   @doc "Settle a run a runner finished. A second finish of the same run changes nothing."
   def finish(run_id, result) do
     result = normalize(result)

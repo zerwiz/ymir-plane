@@ -518,53 +518,75 @@ defmodule Plane.Web.V1 do
   post "/runner/claim" do
     b = conn.body_params
 
-    ok(conn, %{
-      orders:
-        Work.claim(
-          b["seat"] || "",
-          min(int(b["n"], 1), 8),
-          b["executor"] || "runner:" <> (b["seat"] || "?")
-        )
-    })
+    if own_seat?(conn, b["seat"]) do
+      ok(conn, %{
+        orders:
+          Work.claim(
+            b["seat"] || "",
+            min(int(b["n"], 1), 8),
+            b["executor"] || "runner:" <> (b["seat"] || "?")
+          )
+      })
+    else
+      err(conn, 403, "forbidden", "A seat claims only its own work.")
+    end
   end
 
   post "/runner/heartbeat" do
-    stops =
-      Work.heartbeat(List.wrap(conn.body_params["run_ids"]), conn.body_params["status"] || %{})
+    ids = List.wrap(conn.body_params["run_ids"])
 
-    ok(conn, %{ok: true, stops: stops})
+    if own_runs?(conn, ids) do
+      stops =
+        Work.heartbeat(
+          ids,
+          Map.put(
+            conn.body_params["status"] || %{},
+            "seat",
+            conn.assigns[:seat] || (conn.body_params["status"] || %{})["seat"]
+          )
+        )
+
+      ok(conn, %{ok: true, stops: stops})
+    else
+      err(conn, 403, "forbidden", "A seat reports only on its own runs.")
+    end
   end
 
   post "/runner/report" do
     b = conn.body_params
+    run_ids = List.wrap(b["run_ids"] || b["run_id"])
 
-    result =
-      case b["op"] do
-        "event" ->
-          Work.event(b["thread_id"], b["run_id"], b["type"], b["data"] || %{}, b["request_id"])
+    if own_runs?(conn, run_ids) do
+      result =
+        case b["op"] do
+          "event" ->
+            Work.event(b["thread_id"], b["run_id"], b["type"], b["data"] || %{}, b["request_id"])
 
-        "note" ->
-          Work.note(b["run_id"], b["changes"] || %{})
+          "note" ->
+            Work.note(b["run_id"], b["changes"] || %{})
 
-        "finish" ->
-          Work.finish(b["run_id"], b["result"] || %{})
+          "finish" ->
+            Work.finish(b["run_id"], b["result"] || %{})
 
-        "recover" ->
-          {:ok, Work.recover(List.wrap(b["run_ids"]))}
+          "recover" ->
+            {:ok, Work.recover(List.wrap(b["run_ids"]))}
+
+          _ ->
+            {:error, :bad_op}
+        end
+
+      case result do
+        {:error, :not_found} ->
+          err(conn, 404, "not_found", "The plane holds no such run or thread.")
+
+        {:error, :bad_op} ->
+          err(conn, 400, "bad_request", "Unknown report.")
 
         _ ->
-          {:error, :bad_op}
+          ok(conn, %{ok: true})
       end
-
-    case result do
-      {:error, :not_found} ->
-        err(conn, 404, "not_found", "The plane holds no such run or thread.")
-
-      {:error, :bad_op} ->
-        err(conn, 400, "bad_request", "Unknown report.")
-
-      _ ->
-        ok(conn, %{ok: true})
+    else
+      err(conn, 403, "forbidden", "A seat reports only on its own runs.")
     end
   end
 
@@ -669,10 +691,15 @@ defmodule Plane.Web.V1 do
     runner = runner_token()
     runner_route? = match?(["runner" | _], conn.path_info)
     given = bearer(conn)
+    seat = ward_seat(conn)
 
     cond do
       conn.method != "GET" and get_req_header(conn, "origin") != [] ->
         err(conn, 403, "forbidden", "The plane's API is not for a browser page.")
+
+      # Through the record doors' ward (plan 259 §15.12): the ward checked the seat's token and names the seat.
+      runner_route? and seat != nil ->
+        assign(conn, :seat, seat)
 
       runner_route? and runner in [nil, ""] and api in [nil, ""] ->
         conn
@@ -683,7 +710,13 @@ defmodule Plane.Web.V1 do
              &((&1 not in [nil, ""] and given) && Plug.Crypto.secure_compare(given, &1))
            ),
            do: conn,
-           else: err(conn, 401, "unauthorized", "A runner needs the plane's runner token.")
+           else:
+             err(
+               conn,
+               401,
+               "unauthorized",
+               "A runner needs the plane's runner token, or the record doors' ward."
+             )
 
       api in [nil, ""] ->
         conn
@@ -693,6 +726,37 @@ defmodule Plane.Web.V1 do
 
       true ->
         err(conn, 401, "unauthorized", "The plane's API needs its token.")
+    end
+  end
+
+  # The ward listens on loopback and is the only one that may say X-Ymir-Seat; the plane believes it only when told
+  # to (PLANE_TRUST_DOOR_WARD=1) and only from loopback.
+  defp ward_seat(conn) do
+    trusted? =
+      System.get_env("PLANE_TRUST_DOOR_WARD") in ["1", "true"] or
+        Application.get_env(:plane, :trust_door_ward) == true
+
+    loopback? = conn.remote_ip in [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
+
+    case (trusted? and loopback?) && get_req_header(conn, "x-ymir-seat") do
+      [s] when s != "" -> if Regex.match?(~r/^[a-z0-9][a-z0-9._-]{0,62}$/, s), do: s
+      _ -> nil
+    end
+  end
+
+  # A seat that came through the ward claims only its own work and reports only on its own runs.
+  defp own_seat?(conn, seat), do: conn.assigns[:seat] in [nil, seat]
+
+  defp own_runs?(conn, run_ids) do
+    case conn.assigns[:seat] do
+      nil ->
+        true
+
+      seat ->
+        Work.runs_of_executor?(
+          List.wrap(run_ids) |> Enum.filter(&is_integer/1),
+          "runner:" <> seat
+        )
     end
   end
 
