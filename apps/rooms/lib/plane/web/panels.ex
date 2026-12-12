@@ -11,12 +11,15 @@ defmodule Plane.Web.Panels do
     t = Plane.Threads.get(id)
     path = conn.query_params["path"] || ""
 
+    # A path that leaves the worktree is a bad REQUEST, whatever the thread (2026-12-12): it is refused with 400
+    # before the thread is looked up. Asked of a thread that did not exist, it answered 404 and Gimlé's contract
+    # check (`desk/tests/rooms_contract.py --check`, "GET /file refuses ..") read the refusal as missing.
     cond do
-      is_nil(t) ->
-        V1.err(conn, 404, "not_found", "There is no thread #{id}.")
-
       panel in ["files", "file"] and not Plane.Window.safe?(path) ->
         V1.err(conn, 400, "bad_path", "A path must stay inside the thread's worktree.")
+
+      is_nil(t) ->
+        V1.err(conn, 404, "not_found", "There is no thread #{id}.")
 
       panel == "changes" ->
         changes(conn, t)
