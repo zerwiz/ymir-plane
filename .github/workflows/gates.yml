@@ -78,4 +78,9 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix test
       - name: The database dump restores, and a bad one is caught (plan 413)
-        run: PLANE_TEST_BASE_URL=postgresql://ymir_plane@localhost bash tests/backup.test.sh
+        # The tools must match the server's major version (a newer pg_dump writes settings an older server refuses on
+        # restore); the runner image carries PostgreSQL 16's own tools beside newer ones.
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_dump --version
+          PLANE_TEST_BASE_URL=postgresql://ymir_plane@localhost bash tests/backup.test.sh
