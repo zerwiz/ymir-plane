@@ -53,6 +53,7 @@ defmodule Plane.Threads.Thread do
     field :lane, :string
     field :limit_wait_s, :integer, default: 0
     field :held, :boolean, default: false
+    field :secrets, {:array, :map}, default: []
     timestamps()
   end
 

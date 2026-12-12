@@ -77,3 +77,13 @@ jobs:
       - run: mix format --check-formatted
       - run: mix compile --warnings-as-errors
       - run: mix test
+      # The budget (plan 409 §5): the built release, against a scratch database, idle and in use, within app.yaml's line.
+      - name: The plane holds to its budget
+        env:
+          MIX_ENV: prod
+          PLANE_BUDGET_DATABASE_URL: ecto://ymir_plane@localhost/ymir_plane_budget
+        run: |
+          createdb -h localhost -U ymir_plane ymir_plane_budget
+          mix deps.get --only prod
+          mix release --overwrite
+          bash tests/budget.test.sh

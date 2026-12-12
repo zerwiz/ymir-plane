@@ -2,3 +2,10 @@
 +sbwt none
 +sbwtdcpu none
 +sbwtdio none
+## Two schedulers, whatever the core count (plan 409 §5, 2026-12-12). The BEAM starts one scheduler and one dirty
+## CPU scheduler per core, and ten dirty IO schedulers, each with its own allocator carriers: 72 threads and 228 MB
+## on a 28-core seat for a service whose work runs in child processes (the harnesses, under systemd-run). The
+## plane's own work is HTTP, the database and timers. ERL_FLAGS in the unit's environment overrides these.
++S 2:2
++SDcpu 2:2
++SDio 4

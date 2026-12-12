@@ -1,0 +1,4 @@
+#!/bin/sh
+# A stand-in for Ymir's bin/vault/hodd.sh in tests: `get <file> <NAME>` answers an invented value.
+[ "$1" = get ] && [ "$3" = EXAMPLE_API_KEY ] && { printf 's3cr3t-invented-xyz\n'; exit 0; }
+exit 1

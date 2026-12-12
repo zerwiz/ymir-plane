@@ -206,7 +206,7 @@ defmodule Plane.Threads do
     else
       # A provider's limit is not the room's failure: it costs a delay, never a run, and never pauses the room.
       failures =
-        if reason in ["lane_limit", "stopped", "interrupted"],
+        if reason in ["lane_limit", "stopped", "interrupted", "asked"],
           do: 0,
           else: room_failure(t.room_id)
 
@@ -219,6 +219,9 @@ defmodule Plane.Threads do
 
         reason in ["stopped", "interrupted"] ->
           {:open, open!(t, "stopped", verdict_text("stopped", result))}
+
+        reason == "asked" ->
+          after_ask(t, run, result)
 
         reason in @retryable and run.attempt <= length(delays) and not paused? ->
           delay = Enum.at(delays, run.attempt - 1)
@@ -325,7 +328,37 @@ defmodule Plane.Threads do
   defp to_kind(k) when k in ["limit", "overload", "credit", "down"],
     do: String.to_existing_atom(k)
 
+  # ── what the agent asked him (plan 259 §15.11 rows 9, 10; §15.2 row 9) ──
   defp to_kind(_), do: :limit
+
+  defp after_ask(t, run, result) do
+    case Plane.Asks.record(t, run.id, result[:ask] || %{}) do
+      {:ok, %{kind: "secret"} = a} ->
+        {:open,
+         open!(
+           t,
+           "needs_secret",
+           verdict_text("needs_secret", %{detail: "#{a.name} in #{a.file}: #{a.why}"})
+         )}
+
+      {:ok, _} ->
+        t =
+          t
+          |> Ecto.Changeset.change(state: "waiting", reason: nil, verdict: nil)
+          |> Repo.update!()
+
+        announce(t)
+        {:waiting, t}
+
+      {:error, why} ->
+        {:open,
+         open!(
+           t,
+           "agent_reported",
+           verdict_text("agent_reported", %{detail: "it asked, but " <> why})
+         )}
+    end
+  end
 
   # ── operator acts ────────────────────────────────────────────────────────────────────────────
 
@@ -511,7 +544,9 @@ defmodule Plane.Threads do
       is_nil(t) ->
         {:error, :not_found}
 
-      t.room_id != nil and t.trigger != "chat" ->
+      # A room's thread takes a message only when it waits on him (an answer, an approval, a secret set).
+      t.room_id != nil and t.trigger != "chat" and
+          not (opts[:force] == true and t.state in ["waiting", "open"]) ->
         {:error, :not_now}
 
       system?(t) ->
@@ -617,6 +652,9 @@ defmodule Plane.Threads do
       cond do
         reason == "stopped" ->
           open!(t, "stopped", verdict_text("stopped", result))
+
+        reason == "asked" ->
+          elem(after_ask(t, run, result), 1)
 
         reason == "interrupted" ->
           t =
@@ -1019,6 +1057,9 @@ defmodule Plane.Threads do
 
       "not_supported" ->
         "This room's kind cannot run on this plane yet#{detail && ": " <> detail}.\nDismiss it, or pause the room until the lane exists."
+
+      "needs_secret" ->
+        "The run needs a secret#{detail && ": " <> detail}.\nSet it by name through the desk's secrets form; the thread goes on by itself."
 
       "stopped" ->
         "You stopped this run; its history is kept.\nSend a message or resume it to go on."

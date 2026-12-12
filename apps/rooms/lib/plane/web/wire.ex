@@ -181,9 +181,10 @@ defmodule Plane.Web.Wire do
       events_next: (List.last(events) || %{seq: 0}).seq,
       queue: Threads.messages(t.id, ["queued", "sending"]) |> Enum.map(&queued/1),
       wake: nil,
-      secret_requests: [],
-      questions: [],
-      plan: nil,
+      secret_requests: Plane.Asks.for_thread(t.id, ["secret"]) |> Enum.map(&Plane.Asks.secret/1),
+      questions: Plane.Asks.for_thread(t.id, ["question"]) |> Enum.map(&Plane.Asks.question/1),
+      plan:
+        Plane.Asks.for_thread(t.id, ["plan"]) |> List.last() |> then(&(&1 && Plane.Asks.plan(&1))),
       sign_ins: [],
       context: %{used: last_run && last_run.tokens_in, limit: nil, cost_usd: nil},
       tree: %{
@@ -239,7 +240,11 @@ defmodule Plane.Web.Wire do
     "lane.next" => "state.changed",
     "limit.wait" => "state.changed",
     "steer.delivered" => "user.message",
-    "shadow" => "state.changed"
+    "shadow" => "state.changed",
+    "ask.question" => "state.changed",
+    "ask.plan" => "state.changed",
+    "ask.secret" => "secret.requested",
+    "ask.answered" => "operator.action"
   }
 
   def event(%Event{} = e) do
@@ -410,7 +415,20 @@ defmodule Plane.Web.Wire do
         }
       end
 
-    Enum.sort_by(open ++ paused ++ stale, & &1.since, {:asc, DateTime})
+    secrets =
+      for a <- Plane.Asks.waiting_secrets(), t = Threads.get(a.thread_id) do
+        %{
+          id: "need_" <> a.id,
+          kind: "secret_request",
+          thread_id: a.thread_id,
+          room_id: t.room_id,
+          place: nil,
+          sentence: "#{t.title || a.thread_id} needs the secret #{a.name} (#{a.file}): #{a.why}",
+          since: a.asked_at
+        }
+      end
+
+    Enum.sort_by(open ++ paused ++ stale ++ secrets, & &1.since, {:asc, DateTime})
   end
 
   def seats do
