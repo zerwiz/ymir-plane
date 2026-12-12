@@ -11,10 +11,16 @@ state_dir: ${XDG_DATA_HOME:-~/.local/share}/ymir-plane
 config_dir: ${XDG_CONFIG_HOME:-~/.config}/ymir-plane
 # Measured 2026-12-11 on a dev seat, idle, two schedulers, PostgreSQL shared with the machine:
 #   unit MemoryCurrent 120 MB · BEAM RSS 158 MB · CPU 0.0 % · release 65 MB · database 7 MB (empty)
+# Measured 2026-12-12 (plan 409 §5, the lean-house round): the heart held 213 MB RSS (221 MB the day before), over
+# its 160 MB budget; on a 28-core seat the same release held 228 MB and 72 threads. With two schedulers and a release
+# that loads modules when first called (rel/vm.args.eex, rel/env.sh.eex): 96 MB idle, 98 MB in use, 14 threads.
+# docs/performance.md; the CI budget test is tests/budget.test.sh.
+# The keys are the house's (Ymir's box watch reads `memory_mb` and `idle_cpu_pct` and calls any other key invalid),
+# so the disk budget stands on its own line.
 budget:
-  memory_mb: 160               # idle; the unit's MemoryHigh is 384M and MemoryMax 512M (harnesses run outside it)
-  disk_mb: 500                 # three kept releases (~200 MB) and the database with 30 days of events
-  cpu_idle_pct: 0
+  memory_mb: 128               # idle, the BEAM's RSS; the unit's MemoryHigh is 384M and MemoryMax 512M (harnesses run outside it)
+  idle_cpu_pct: 1              # 0.3 % measured: the runner's 2 s tick and Oban's 1 s stager
+disk_budget_mb: 500            # three kept releases (~200 MB) and the database with 30 days of events
 needs:
   - postgresql                 # its own database and role on the machine's server
 ymir:
