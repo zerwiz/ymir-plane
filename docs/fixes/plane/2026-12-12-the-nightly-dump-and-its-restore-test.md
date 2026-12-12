@@ -19,8 +19,8 @@ nothing proved a copy would come back.
 - `bin/plane/backup.sh timer`: a user timer at 03:30 (before the house's 04:00 backup) that dumps and then proves
   the dump. The unit names the installed release's copy (`current/bin/plane-backup.sh`, which `install.sh` now ships),
   never a working tree.
-- CI runs the backup test against its own PostgreSQL (now 16, so the runner's `pg_dump` is never older than the
-  server).
+- CI runs the backup test against its own PostgreSQL 18, the same major version as the runner's tools (a dump
+  restores only into a server of its tools' version).
 
 ## Proof
 
