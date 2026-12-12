@@ -414,17 +414,77 @@ defmodule Plane.Web.V1 do
     end)
   end
 
-  # Contract routes that wait for later steps of plan 259 (§15.4.4): said plainly, never faked.
-  for path <-
-        ~w(/threads/:id/plan/approve /threads/:id/plan/reject /threads/:id/questions/:q/answer /secret-requests/:id/fulfilled) do
-    post path do
-      err(
-        conn,
-        409,
-        "not_now",
-        "This action is not built in the plane yet (plan 259 §15.4.4 orders it)."
-      )
+  post "/threads/:id/questions/:q/answer" do
+    write(conn, "answer", q, fn ->
+      case Plane.Asks.answer_question(id, q, conn.body_params["option"], actor(conn)) do
+        {:ok, _} ->
+          {:ok, %{"message" => "Answered #{q}; the thread goes on.", "thread_id" => id}}
+
+        {:error, :bad_option} ->
+          {:error, {400, "bad_request", "That is not one of the question's options."}}
+
+        {:error, :not_found} ->
+          {:error, {404, "not_found", "There is no question #{q} on thread #{id}."}}
+
+        {:error, _} ->
+          {:error, {409, "not_now", "Question #{q} is already answered."}}
+      end
+    end)
+  end
+
+  for {verb, verdict} <- [{"approve", "approved"}, {"reject", "rejected"}] do
+    post "/threads/:id/plan/#{verb}" do
+      write(conn, "plan_" <> unquote(verb), id, fn ->
+        plan =
+          Plane.Asks.for_thread(id, ["plan"])
+          |> Enum.filter(&(&1.state == "waiting"))
+          |> List.last()
+
+        case plan &&
+               Plane.Asks.decide_plan(
+                 id,
+                 plan.id,
+                 unquote(verdict),
+                 conn.body_params["note"],
+                 actor(conn)
+               ) do
+          {:ok, _} ->
+            {:ok,
+             %{
+               "message" => "The plan is #{unquote(verdict)}; the thread goes on.",
+               "thread_id" => id
+             }}
+
+          _ ->
+            {:error, {409, "not_now", "Thread #{id} has no plan waiting for approval."}}
+        end
+      end)
     end
+  end
+
+  post "/secret-requests/:id/fulfilled" do
+    write(conn, "fulfilled", id, fn ->
+      if Map.has_key?(conn.body_params, "value") do
+        {:error,
+         {400, "never_a_value",
+          "The plane never takes a secret's value; set it in the vault through the desk's form."}}
+      else
+        case Plane.Asks.secret_fulfilled(id, conn.body_params["name"], actor(conn)) do
+          {:ok, _} ->
+            {:ok,
+             %{"message" => "The thread may go on; it reads the secret from the vault by name."}}
+
+          {:error, :wrong_name} ->
+            {:error, {400, "bad_request", "That is not the name this request asked for."}}
+
+          {:error, :not_found} ->
+            {:error, {404, "not_found", "There is no secret request #{id}."}}
+
+          {:error, _} ->
+            {:error, {409, "not_now", "Secret request #{id} is already settled."}}
+        end
+      end
+    end)
   end
 
   # ── the runners' road (plan 259 §15.12) ──────────────────────────────────────────────────────

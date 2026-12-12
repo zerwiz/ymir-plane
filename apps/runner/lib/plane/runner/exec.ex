@@ -58,6 +58,10 @@ defmodule Plane.Runner.Exec do
     run_dir = Prepare.run_folder(run_id, d)
     {work, note} = Prepare.workspace(thread_id, d, run_dir)
     record_before = Plane.Runner.Proofs.snapshot(d.writer_def)
+
+    {secret_env, secret_values} =
+      Plane.Runner.Secrets.read((order["thread"]["secrets"] || []) ++ (d.secrets || []))
+
     turn? = order["kind"] == "turn"
 
     ctx = %{
@@ -78,9 +82,9 @@ defmodule Plane.Runner.Exec do
           order["thread"]["parent_id"]
         ),
       skills: Enum.map(d.skills, &Path.join([run_dir, "skills", &1])),
-      # A conversation keeps its session in the thread's own folder, so the next turn resumes it.
-      session_dir: if(turn?, do: Prepare.thread_session_dir(thread_id)),
-      session_id: if(turn?, do: thread_id),
+      # Every thread keeps its session in its own folder, so the next turn (his answer, an approval) resumes it.
+      session_dir: Prepare.thread_session_dir(thread_id),
+      session_id: thread_id,
       context_files: d.context_files
     }
 
@@ -122,13 +126,16 @@ defmodule Plane.Runner.Exec do
       writer_def: d.writer_def,
       record_before: record_before,
       worktree: note["worktree"],
-      env: %{
-        "PATH" => Prepare.path_env(run_dir),
-        "PLANE_RUN_DIR" => run_dir,
-        "PLANE_THREAD_ID" => thread_id,
-        "PLANE_ROOM_ID" => d.id,
-        "PLANE_RUN_ID" => Integer.to_string(run_id)
-      }
+      env:
+        %{
+          "PATH" => Prepare.path_env(run_dir),
+          "PLANE_RUN_DIR" => run_dir,
+          "PLANE_THREAD_ID" => thread_id,
+          "PLANE_ROOM_ID" => d.id,
+          "PLANE_RUN_ID" => Integer.to_string(run_id)
+        }
+        |> Map.merge(secret_env),
+      masks: secret_values
     }
 
     case DynamicSupervisor.start_child(Plane.Runner.Runs, {Plane.Runner.AgentServer, args}) do

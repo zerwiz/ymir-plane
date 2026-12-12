@@ -54,8 +54,10 @@ defmodule Plane.Work do
 
       if is_nil(t), do: Repo.rollback(:taken)
 
-      if t.room_id && t.trigger != "chat" do
-        room = Repo.get!(Room, t.room_id)
+      room = t.room_id && t.trigger != "chat" && Repo.get!(Room, t.room_id)
+
+      # A room's thread that waits on him goes on as a turn when his answer is queued; otherwise it is a new run.
+      if room && is_nil(next_message(t.id)) do
         d = Rooms.definition(room)
         {:ok, t, run} = start(t, %{executor: executor})
 
@@ -88,7 +90,11 @@ defmodule Plane.Work do
                 "from_thread" => m.from_thread,
                 "attachments" => m.attachments
               },
-              "definition" => chat_definition(t)
+              "definition" =>
+                if(room,
+                  do: Definition.to_stored(Rooms.definition(room)),
+                  else: chat_definition(t)
+                )
             }
         end
       end
@@ -123,6 +129,7 @@ defmodule Plane.Work do
       "model" => t.model,
       "lanes" => t.lanes,
       "lane" => t.lane,
+      "secrets" => t.secrets || [],
       "scheduled_for" => t.scheduled_for && DateTime.to_iso8601(t.scheduled_for)
     }
   end
@@ -169,7 +176,11 @@ defmodule Plane.Work do
   defp remember(_, _, _), do: :ok
 
   defp set_thread(id, changes),
+    # The reasons a runner may report, so a string from the road always meets a known atom.
     do: Repo.update_all(from(t in Thread, where: t.id == ^id), set: changes)
+
+  @reasons ~w(crash timeout lane_limit lane_down agent_reported no_verdict proof_failed spawn_failed stopped interrupted asked plane_restart not_supported)a
+  def reasons, do: @reasons
 
   @notable ~w(os_pid session_ref lane harness model tokens_in tokens_out)a
 
