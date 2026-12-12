@@ -1,0 +1,4 @@
+## The plane is a small, mostly idle service. Schedulers stop busy-waiting so an idle plane costs no CPU.
++sbwt none
++sbwtdcpu none
++sbwtdio none

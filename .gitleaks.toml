@@ -16,3 +16,10 @@ paths = [
   '''^bin/gates/secret-scan\.sh$''',
   '''^bin/forge/pr-patterns\.sh$''',
 ]
+
+[[allowlists]]
+description = "the build's own folders (deps/, _build/), git-ignored and never committed; the dir scan names them by absolute path, so the checkout folder must start with ymir-plane"
+paths = [
+  '''(^|/)ymir-plane[^/]*/deps/|^deps/''',
+  '''(^|/)ymir-plane[^/]*/_build/|^_build/''',
+]

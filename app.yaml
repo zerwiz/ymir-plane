@@ -1,0 +1,23 @@
+# app.yaml — the app contract (Ymir's split, plan 01 §3; the plane's plan 259 §12 phase 0).
+name: ymir-plane
+title: The plane — rooms, threads, proven runs
+kind: service
+ports: [3897]                  # /health and the API, loopback only
+units: [ymir-plane.service]    # a systemd user unit, rendered by bin/plane/install.sh from deploy/ymir-plane.service.in
+launch: bin/plane/install.sh install
+state_dir: ${XDG_DATA_HOME:-~/.local/share}/ymir-plane
+config_dir: ${XDG_CONFIG_HOME:-~/.config}/ymir-plane
+# Measured 2026-12-11 on a dev seat, idle, two schedulers, PostgreSQL shared with the machine:
+#   unit MemoryCurrent 120 MB · BEAM RSS 158 MB · CPU 0.0 % · release 65 MB · database 7 MB (empty)
+budget:
+  memory_mb: 160               # idle; the unit's MemoryHigh is 384M and MemoryMax 512M (harnesses run outside it)
+  disk_mb: 500                 # three kept releases (~200 MB) and the database with 30 days of events
+  cpu_idle_pct: 0
+needs:
+  - postgresql                 # its own database and role on the machine's server
+ymir:
+  min_version: ""
+  doors:
+    - { name: home, need: hard }          # $YMIR_HOME: rooms, writers, projects, the fleet registry (phase 1)
+    - { name: catalog, need: hard }       # bin/model/catalog.sh: the only list of models a run may name (phase 2)
+  packages: []
