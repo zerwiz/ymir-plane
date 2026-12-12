@@ -254,4 +254,94 @@ defmodule Plane.AgentRunsTest do
     assert t.verdict =~ "secret=hidden"
     refute File.exists?(probe)
   end
+
+  defp walls_on(on_exit_fun) do
+    if System.find_executable("bwrap") == nil, do: flunk("bwrap is not installed")
+    Application.put_env(:plane, :sandbox, :bwrap)
+
+    System.put_env(
+      "PLANE_SANDBOX_RO",
+      Path.expand("../..", __DIR__) <> ":" <> Path.join(System.user_home!(), ".local")
+    )
+
+    on_exit_fun.(fn ->
+      Application.put_env(:plane, :sandbox, :none)
+      System.delete_env("PLANE_SANDBOX_RO")
+    end)
+  end
+
+  @tag :bwrap
+  test "a room in shadow writes its own paths into the shadow: the live record is never touched",
+       %{home: home} do
+    walls_on(&on_exit/1)
+    live = Path.join(home, "live")
+    shadow = Path.join(home, "shadow")
+    File.mkdir_p!(live)
+    File.write!(Path.join(live, "record.txt"), "live\n")
+    System.put_env("FAKE_RECORD", Path.join(live, "record.txt"))
+
+    writer!(home, "sw", """
+    id: sw
+    record: #{shadow}/record.txt
+    proof: [{shadow_walls: true}, {record_changed_during_run: true}]
+    """)
+
+    t =
+      agent_room(home, "inshadow", "write", """
+      writer: sw
+      shadow:
+        ends: "2026-12-19"
+        mounts: [{ live: #{live}, shadow: #{shadow}, seed: [record.txt] }]
+      """)
+
+    events = Threads.events(t.id)
+    assert t.state == "archived", inspect(Enum.map(events, &{&1.type, &1.data["summary"]}))
+    assert File.read!(Path.join(live, "record.txt")) == "live\n"
+    assert File.read!(Path.join(shadow, "record.txt")) =~ "new "
+    assert Enum.any?(events, &(&1.type == "shadow"))
+
+    assert Enum.find(events, &(&1.type == "proof.result" and &1.data["name"] == "shadow_walls")).data[
+             "ok"
+           ]
+  end
+
+  test "a room in shadow on a seat without walls never runs: it opens as shadow_unwalled",
+       %{home: home} do
+    live = Path.join(home, "live")
+    File.mkdir_p!(live)
+    File.write!(Path.join(live, "record.txt"), "live\n")
+    System.put_env("FAKE_RECORD", Path.join(live, "record.txt"))
+
+    t =
+      agent_room(home, "unwalled", "write", """
+      shadow:
+        ends: "2026-12-19"
+        mounts: [{ live: #{live}, shadow: #{home}/shadow }]
+      """)
+
+    assert {t.state, t.reason} == {"open", "shadow_unwalled"}
+    assert File.read!(Path.join(live, "record.txt")) == "live\n"
+  end
+
+  @tag :bwrap
+  test "a room's read folders are shown read-only inside the walls", %{home: home} do
+    walls_on(&on_exit/1)
+
+    # The real home is hidden in the walls; a folder there that the room names under read is shown again.
+    dir =
+      Path.join(System.user_home!(), ".plane-read-probe-#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(dir)
+    File.write!(Path.join(dir, "f"), "shown")
+    System.put_env("READ_FILE", Path.join(dir, "f"))
+
+    on_exit(fn ->
+      File.rm_rf!(dir)
+      System.delete_env("READ_FILE")
+    end)
+
+    t = agent_room(home, "reader", "readonly", "read: [#{dir}]")
+    assert t.state == "archived"
+    assert t.verdict =~ "read=shown write=refused"
+  end
 end

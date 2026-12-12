@@ -11,6 +11,8 @@ defmodule Plane.Rooms.Definition do
       project: ymir-platform           # optional; must be in the home's project registry
       seat: { machine: <seat>, lanes: [pi-online], needs: [web_search], timeout: 30m, memory_max: 512M }
       writer: <writer id>              # optional; one writer per room, one room per writer
+      read: [<a folder>]               # agent rooms: folders the walls show read-only (the home is hidden)
+      shadow: { ends: "2026-12-19", mounts: [...] }   # optional: runs beside the live job (Plane.Shadow)
       retry: { delays: [30s, 60s], pause_after: 3 }
       fresh_within: 10h
 
@@ -34,6 +36,8 @@ defmodule Plane.Rooms.Definition do
     :writer,
     :fresh_within_s,
     :writer_def,
+    :shadow,
+    read: [],
     lanes: [],
     skills: [],
     context_files: false,
@@ -70,6 +74,7 @@ defmodule Plane.Rooms.Definition do
          {:ok, fresh} <- maybe_duration(doc["fresh_within"]),
          {:ok, delays, pause_after} <- retry(doc["retry"]),
          {:ok, command} <- command(doc["kind"], doc["command"]),
+         {:ok, shadow} <- Plane.Shadow.parse(doc["shadow"]),
          {:ok, prompt_file, prompt_bytes} <- prompt(doc["kind"], dir, doc["prompt"]),
          :ok <- known(:project, doc["project"], ctx[:projects]),
          :ok <- known(:seat, seat["machine"], ctx[:seats]),
@@ -100,6 +105,8 @@ defmodule Plane.Rooms.Definition do
          context_files: doc["context_files"] == true,
          skills: List.wrap(doc["skills"]) |> Enum.map(&to_string/1),
          paths: List.wrap(doc["paths"]) |> Enum.map(&to_string/1),
+         read: List.wrap(doc["read"]) |> Enum.map(&to_string/1),
+         shadow: shadow,
          timeout_s: timeout,
          memory_max: to_string(seat["memory_max"] || "1G"),
          cpu_quota: seat["cpu"] && to_string(seat["cpu"]),

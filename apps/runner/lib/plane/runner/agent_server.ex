@@ -13,7 +13,7 @@ defmodule Plane.Runner.AgentServer do
     * settled, `done`, every proof holds                   → proven
   """
   use GenServer, restart: :temporary
-  alias Plane.Runner.Proofs
+  alias Plane.Proofs
 
   @grace_ms 3_000
 
@@ -212,7 +212,9 @@ defmodule Plane.Runner.AgentServer do
         %{verdict: :failed, reason: :agent_reported, detail: elem(verdict, 1)}
 
       true ->
-        proofs = Proofs.check(s.writer_def, s.record_before, s.tool_texts) ++ landed(s)
+        proofs =
+          Proofs.check(s.writer_def, s.record_before, s.tool_texts, %{shadow: s[:shadow]}) ++
+            landed(s)
 
         for {name, ok, detail} <- proofs,
             do:
