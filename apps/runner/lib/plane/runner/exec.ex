@@ -106,6 +106,7 @@ defmodule Plane.Runner.Exec do
 
     {secret_env, secret_values} =
       Plane.Runner.Secrets.read((order["thread"]["secrets"] || []) ++ (d.secrets || []))
+
     turn? = order["kind"] == "turn"
 
     ctx = %{
