@@ -22,4 +22,7 @@ defmodule Plane.Harness do
   @callback opening(ctx()) :: [iodata()]
   @callback decode(binary(), term()) :: {[{String.t(), map()}], [term()], term()}
   @callback init_state() :: term()
+  @doc "A message for the running turn (steering, plan 259 §15.14). Optional: a harness without it cannot be steered."
+  @callback steer_line(String.t()) :: iodata()
+  @optional_callbacks steer_line: 1
 end

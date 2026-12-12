@@ -524,6 +524,7 @@ defmodule Plane.Threads do
             thread_id: t.id,
             text: text,
             pasted: opts[:pasted] || [],
+            attachments: opts[:attachments] || [],
             mode: opts[:mode] || "queue",
             by: opts[:by],
             from_thread: opts[:from_thread],

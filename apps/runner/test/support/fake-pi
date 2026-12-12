@@ -29,6 +29,7 @@ case "$mode" in
   die) exit 3 ;;
   sleep) sleep 60 ;;
   silentslow) sleep 1 ;;
+  steer) read -r second; printf '%s' "$second" > "$PLANE_RUN_DIR/steered" ;;
   walls)
     if touch "$WALL_PROBE" 2>/dev/null; then out="home=writable"; else out="home=walled"; fi
     if touch ./inside 2>/dev/null; then out="$out work=writable"; else out="$out work=walled"; fi

@@ -15,7 +15,7 @@ defmodule Plane.Web.Panels do
       is_nil(t) ->
         V1.err(conn, 404, "not_found", "There is no thread #{id}.")
 
-      panel in ["files", "file"] and unsafe?(path) ->
+      panel in ["files", "file"] and not Plane.Window.safe?(path) ->
         V1.err(conn, 400, "bad_path", "A path must stay inside the thread's worktree.")
 
       panel == "changes" ->
@@ -24,16 +24,14 @@ defmodule Plane.Web.Panels do
       panel == "pr" ->
         pr(conn, t)
 
+      panel in ["files", "file"] ->
+        files(conn, t, panel, path)
+
+      panel == "terminal" ->
+        terminal(conn, t)
+
       panel in ["screen", "preview"] ->
         V1.ok(conn, %{available: false, url: nil, why: "this thread has no #{panel}"})
-
-      true ->
-        V1.err(
-          conn,
-          503,
-          "not_built",
-          "The #{panel} panel is not built in the plane yet (plan 259 §15.10)."
-        )
     end
   end
 
@@ -110,8 +108,60 @@ defmodule Plane.Web.Panels do
     end
   end
 
-  defp unsafe?(path),
-    do: String.starts_with?(path, "/") or String.contains?(path, "\0") or ".." in Path.split(path)
+  defp files(conn, t, panel, path) do
+    case Plane.Window.root(t) do
+      {:elsewhere, seat} ->
+        V1.err(
+          conn,
+          503,
+          "elsewhere",
+          "This thread's files are on #{seat}; the plane reads files on its own seat only, for now."
+        )
+
+      {:none, why} ->
+        V1.err(conn, 404, "no_files", "Nothing to show: #{why}.")
+
+      {:ok, root} when panel == "files" ->
+        case Plane.Window.list(root, path) do
+          {:ok, entries} ->
+            V1.ok(conn, %{seat: t.seat, root: Path.basename(root), path: path, entries: entries})
+
+          {:error, :not_a_folder} ->
+            V1.err(conn, 400, "not_a_folder", "#{path} is a file; read it with /file.")
+
+          {:error, _} ->
+            V1.err(conn, 404, "not_found", "There is no folder #{path} here.")
+        end
+
+      {:ok, root} ->
+        case Plane.Window.read(root, path) do
+          {:ok, f} -> V1.ok(conn, f)
+          {:error, :not_a_file} -> V1.err(conn, 400, "not_a_file", "#{path} is not a file.")
+          {:error, _} -> V1.err(conn, 404, "not_found", "There is no file #{path} here.")
+        end
+    end
+  end
+
+  # A plane run is not a herdr pane: it has no live terminal to join, but its last output is shown.
+  defp terminal(conn, t) do
+    tail =
+      Plane.Threads.events(t.id)
+      |> Enum.filter(&(&1.type in ["tool.result", "command.output"]))
+      |> Enum.take(-8)
+      |> Enum.map_join("\n", &(&1.data["text"] || &1.data["summary"] || ""))
+      |> String.split("\n")
+      |> Enum.take(-40)
+      |> Enum.join("\n")
+
+    V1.ok(conn, %{
+      available: false,
+      seat: t.seat,
+      pane: nil,
+      attach: nil,
+      tail: tail,
+      why: "this thread runs in the plane's runner, not in a herdr pane; its last output is shown"
+    })
+  end
 
   defp changes(conn, t) do
     wt = worktree_of(t)

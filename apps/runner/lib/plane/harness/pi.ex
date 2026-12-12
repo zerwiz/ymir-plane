@@ -37,6 +37,9 @@ defmodule Plane.Harness.Pi do
     do: [Jason.encode!(%{id: "plane-prompt-1", type: "prompt", message: ctx.prompt}), "\n"]
 
   @impl true
+  def steer_line(text), do: [Jason.encode!(%{type: "steer", message: text}), "\n"]
+
+  @impl true
   def decode(line, st) do
     case Jason.decode(line) do
       {:ok, %{"type" => type} = ev} -> on(type, ev, st)

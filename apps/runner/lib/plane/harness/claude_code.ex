@@ -42,6 +42,17 @@ defmodule Plane.Harness.ClaudeCode do
     ]
   end
 
+  # With stream-JSON input a user message sent during the turn is taken up before the next step.
+  @impl true
+  def steer_line(text),
+    do: [
+      Jason.encode!(%{
+        type: "user",
+        message: %{role: "user", content: [%{type: "text", text: text}]}
+      }),
+      "\n"
+    ]
+
   @impl true
   def decode(line, st) do
     case Jason.decode(line) do

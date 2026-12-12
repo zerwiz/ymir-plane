@@ -115,9 +115,11 @@ defmodule Plane.Runner.Loop do
 
   @doc "The operator asked these runs to stop or be interrupted: tell each live run on this seat."
   def deliver_stops(stops) when is_list(stops) do
-    for %{"run_id" => id, "kind" => kind} <- stops,
+    for %{"run_id" => id, "kind" => kind} = s <- stops,
         [{pid, _}] <- [Registry.lookup(Plane.Runner.Live, id)] do
-      GenServer.cast(pid, {:stop, kind})
+      if kind == "steer",
+        do: GenServer.cast(pid, {:steer, s["text"], s["message_id"]}),
+        else: GenServer.cast(pid, {:stop, kind})
     end
 
     :ok

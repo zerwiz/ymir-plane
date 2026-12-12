@@ -14,7 +14,8 @@ defmodule Plane.Web.V1 do
   alias Plane.Web.Wire
 
   plug :match
-  plug Plug.Parsers, parsers: [:json], json_decoder: Jason, pass: ["application/json"]
+  # Attachments are at most 5 MB together (about 6.7 MB as base64); the parser allows a margin, the plane says no in words.
+  plug Plug.Parsers, parsers: [:json], json_decoder: Jason, pass: ["application/json"], length: 12_000_000
   plug :auth
   plug :dispatch
 
@@ -89,6 +90,13 @@ defmodule Plane.Web.V1 do
   for panel <- ~w(files file changes terminal pr screen preview) do
     get "/threads/:id/#{panel}" do
       Plane.Web.Panels.answer(conn, id, unquote(panel))
+    end
+  end
+
+  get "/threads/:id/commands" do
+    case Threads.get(id) do
+      nil -> err(conn, 404, "not_found", "There is no thread #{id}.")
+      t -> ok(conn, %{commands: Plane.Window.commands(t, Wire.thread_detail(t).actions)})
     end
   end
 
@@ -236,22 +244,44 @@ defmodule Plane.Web.V1 do
     b = conn.body_params
 
     write(conn, "send", id, fn ->
+      t = Threads.get(id)
+
       cond do
-        b["mode"] == "steer" ->
-          {:error,
-           {409, "not_now", "Steering a running turn is not built yet; send it with mode queue."}}
+        is_nil(t) ->
+          {:error, {404, "not_found", "There is no thread #{id}."}}
 
         not is_binary(b["text"]) or String.trim(b["text"]) == "" ->
           {:error, {400, "bad_request", "The message is empty."}}
 
-        true ->
-          case Threads.queue_message(id, b["text"],
-                 by: actor(conn),
-                 pasted: List.wrap(b["pasted"])
-               ) do
+        b["mode"] == "steer" ->
+          case Plane.Window.steer(t, b["text"], actor(conn)) do
             {:ok, m} ->
               {:ok,
-               %{"message" => "Queued for thread #{id}.", "thread_id" => id, "message_id" => m.id}}
+               %{
+                 "message" => "Sent to the running turn of #{id}.",
+                 "thread_id" => id,
+                 "message_id" => m.id
+               }}
+
+            {:error, _} ->
+              {:error,
+               {409, "not_now",
+                "A room's thread does not take messages; run the room again instead."}}
+          end
+
+        true ->
+          with {:ok, kept} <- attachments(id, b["attachments"]),
+               {:ok, m} <-
+                 Threads.queue_message(id, b["text"],
+                   by: actor(conn),
+                   pasted: List.wrap(b["pasted"]),
+                   attachments: kept
+                 ) do
+            {:ok,
+             %{"message" => "Queued for thread #{id}.", "thread_id" => id, "message_id" => m.id}}
+          else
+            {:bad, why} ->
+              {:error, {400, "bad_request", why}}
 
             {:error, :not_found} ->
               {:error, {404, "not_found", "There is no thread #{id}."}}
@@ -261,6 +291,45 @@ defmodule Plane.Web.V1 do
                {409, "not_now",
                 "A room's thread does not take messages; run the room again instead."}}
           end
+      end
+    end)
+  end
+
+  post "/threads/:id/fork" do
+    write(conn, "fork", id, fn ->
+      case Threads.get(id) do
+        nil ->
+          {:error, {404, "not_found", "There is no thread #{id}."}}
+
+        t ->
+          case Plane.Window.fork(t, conn.body_params["at_seq"] || t.event_seq, actor(conn)) do
+            {:ok, f} ->
+              {:ok, %{"message" => "Forked #{id} into #{f.id}.", "thread_id" => f.id}}
+
+            {:error, e} ->
+              {:error, {409, "not_now", "Thread #{id} cannot be forked: #{inspect(e)}."}}
+          end
+      end
+    end)
+  end
+
+  post "/threads/:id/move" do
+    b = conn.body_params
+
+    write(conn, "move", id, fn ->
+      case Threads.get(id) && Plane.Window.move(Threads.get(id), b["to"], b["value"]) do
+        nil ->
+          {:error, {404, "not_found", "There is no thread #{id}."}}
+
+        {:ok, _} ->
+          {:ok, %{"message" => "Moved #{id} to #{b["to"]} #{b["value"]}.", "thread_id" => id}}
+
+        {:error, :not_now} ->
+          {:error,
+           {409, "not_now", "A running thread is not moved; stop it or wait for its turn to end."}}
+
+        {:error, {:unknown, why}} ->
+          {:error, {400, "bad_request", why <> "."}}
       end
     end)
   end
@@ -341,7 +410,7 @@ defmodule Plane.Web.V1 do
 
   # Contract routes that wait for later steps of plan 259 (§15.4.4): said plainly, never faked.
   for path <-
-        ~w(/threads/:id/fork /threads/:id/move /threads/:id/plan/approve /threads/:id/plan/reject /threads/:id/questions/:q/answer /secret-requests/:id/fulfilled) do
+        ~w(/threads/:id/plan/approve /threads/:id/plan/reject /threads/:id/questions/:q/answer /secret-requests/:id/fulfilled) do
     post path do
       err(
         conn,
@@ -465,6 +534,18 @@ defmodule Plane.Web.V1 do
 
   defp queue_act({:error, :not_found}, _, _),
     do: {:error, {404, "not_found", "There is no such queued message."}}
+
+  defp attachments(_id, nil), do: {:ok, []}
+  defp attachments(_id, []), do: {:ok, []}
+
+  defp attachments(id, list) when is_list(list) do
+    case Plane.Window.keep_attachments(id, list) do
+      {:ok, kept} -> {:ok, kept}
+      {:error, why} -> {:bad, why}
+    end
+  end
+
+  defp attachments(_, _), do: {:bad, "attachments must be a list"}
 
   defp actor(conn), do: get_req_header(conn, "x-bilskirnir-actor") |> List.first() || "operator"
 

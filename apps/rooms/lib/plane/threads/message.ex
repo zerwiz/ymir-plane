@@ -15,6 +15,7 @@ defmodule Plane.Threads.Message do
     field :request_id, :string
     field :sent_at, :utc_datetime_usec
     field :priority, :integer, default: 0
+    field :attachments, {:array, :map}, default: []
     timestamps()
   end
 

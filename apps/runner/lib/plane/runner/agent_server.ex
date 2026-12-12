@@ -103,6 +103,24 @@ defmodule Plane.Runner.AgentServer do
   def handle_info(_, s), do: {:noreply, s}
 
   @impl true
+  def handle_cast({:steer, text, message_id}, %{done: false} = s) do
+    if function_exported?(s.harness, :steer_line, 1) do
+      Port.command(s.port, s.harness.steer_line(text))
+
+      s.link.event(
+        s.run.thread_id,
+        s.run.id,
+        "steer.delivered",
+        %{"message" => message_id, "summary" => "steered: " <> String.slice(text, 0, 140)},
+        "r#{s.run.id}-steer-#{message_id}"
+      )
+    end
+
+    {:noreply, s}
+  end
+
+  def handle_cast({:steer, _, _}, s), do: {:noreply, s}
+
   def handle_cast({:stop, kind}, s) do
     stop_tree(s)
 

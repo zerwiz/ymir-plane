@@ -25,6 +25,12 @@ defmodule Rooms.MixProject do
   defp elixirc_paths(_), do: ["lib"]
 
   defp deps do
-    [{:plane, in_umbrella: true}, {:bandit, "~> 1.6"}, {:plug, "~> 1.16"}, {:jason, "~> 1.4"}]
+    [
+      {:plane, in_umbrella: true},
+      {:bandit, "~> 1.6"},
+      {:plug, "~> 1.16"},
+      {:mime, "~> 2.0"},
+      {:jason, "~> 1.4"}
+    ]
   end
 end

@@ -85,7 +85,8 @@ defmodule Plane.Work do
                 "text" => m.text,
                 "pasted" => m.pasted,
                 "by" => m.by,
-                "from_thread" => m.from_thread
+                "from_thread" => m.from_thread,
+                "attachments" => m.attachments
               },
               "definition" => chat_definition(t)
             }
@@ -164,6 +165,7 @@ defmodule Plane.Work do
     do: set_thread(thread_id, owed: nil, pr_number: n, pr_url: d["pr_url"], pr_repo: d["pr_repo"])
 
   defp remember(thread_id, "landed", _), do: set_thread(thread_id, owed: nil)
+  defp remember(_thread_id, "steer.delivered", %{"message" => id}), do: Plane.Window.steered(id)
   defp remember(_, _, _), do: :ok
 
   defp set_thread(id, changes),
@@ -185,7 +187,7 @@ defmodule Plane.Work do
   def heartbeat(run_ids, status \\ %{})
 
   def heartbeat(run_ids, status) when is_list(run_ids) do
-    stops = stops_for(run_ids)
+    stops = stops_for(run_ids) ++ Plane.Window.steers_for(run_ids)
 
     status = Map.new(status || %{}, fn {k, v} -> {to_string(k), v} end)
 
