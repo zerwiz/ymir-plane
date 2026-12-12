@@ -39,7 +39,9 @@ defmodule Plane.PermissionsTest do
     assert %{"mode" => "ask", "from" => "tools.default"} = Permissions.effective("other", nil)
   end
 
-  test "a thread narrows, never widens; a plan he approved lets an ask thread act", %{perm_file: f} do
+  test "a thread narrows, never widens; a plan he approved lets an ask thread act", %{
+    perm_file: f
+  } do
     System.put_env("FAKE_PERMISSIONS", f)
     assert %{"mode" => "ask"} = Permissions.effective("open-app", "plan")
     assert %{"mode" => "ask"} = Permissions.effective("tool-app", "ask")

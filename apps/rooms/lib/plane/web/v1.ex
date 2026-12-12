@@ -115,6 +115,32 @@ defmodule Plane.Web.V1 do
     ok(conn, %{seats: Wire.seats()})
   end
 
+  # The house's durable records (plan 392 step 3), as last read from their own doors.
+  get "/records" do
+    ok(conn, %{reads: Plane.Records.last_reads()})
+  end
+
+  get "/records/jobs" do
+    ok(conn, %{
+      jobs: Plane.Records.jobs(),
+      reads: Enum.filter(Plane.Records.last_reads(), &(&1.source == "jobs"))
+    })
+  end
+
+  get "/records/decisions" do
+    ok(conn, %{
+      decisions: Plane.Records.decisions(),
+      reads: Enum.filter(Plane.Records.last_reads(), &(&1.source == "decisions"))
+    })
+  end
+
+  get "/records/prs" do
+    ok(conn, %{
+      prs: Plane.Records.prs(),
+      reads: Enum.filter(Plane.Records.last_reads(), &(&1.source == "prs"))
+    })
+  end
+
   get "/projects" do
     ok(conn, %{projects: Wire.projects()})
   end

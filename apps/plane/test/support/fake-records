@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stand-in for Ymir's record doors in tests: prints $FAKE_RECORDS/<source>, or fails when it is missing.
+f="$FAKE_RECORDS/$1"
+[ -f "$f" ] || { echo "door down" >&2; exit 1; }
+cat "$f"
