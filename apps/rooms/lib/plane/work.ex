@@ -119,6 +119,9 @@ defmodule Plane.Work do
     )
   end
 
+  # What the run may do, decided here from the home's permissions file (plan 394); the runner enforces it.
+  defp permission(t), do: Plane.Permissions.effective(t.project_id, t.mode)
+
   defp thread_map(t) do
     %{
       "id" => t.id,
@@ -129,6 +132,7 @@ defmodule Plane.Work do
       "model" => t.model,
       "lanes" => t.lanes,
       "lane" => t.lane,
+      "permission" => permission(t),
       "secrets" => t.secrets || [],
       "scheduled_for" => t.scheduled_for && DateTime.to_iso8601(t.scheduled_for)
     }

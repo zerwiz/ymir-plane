@@ -88,13 +88,37 @@ defmodule Plane.Runner.Exec do
       context_files: d.context_files
     }
 
-    rw =
-      [run_dir, work] ++
-        if(ctx.session_dir, do: [ctx.session_dir], else: []) ++
-        Prepare.git_dirs(work) ++
-        Prepare.harness_state_dirs(lane.harness) ++ Enum.map(d.paths, &Plane.Home.expand/1)
+    perm = order["thread"]["permission"] || %{"mode" => "full", "from" => "no permission named"}
+    writes? = perm["mode"] in ["auto-edit", "full"]
+    roots = Enum.map(perm["extra_roots"] || [], &Plane.Home.expand/1)
+    room_paths = Enum.map(d.paths, &Plane.Home.expand/1)
 
-    {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: []})
+    link.event(
+      thread_id,
+      run_id,
+      "permission",
+      %{
+        "mode" => perm["mode"],
+        "from" => perm["from"],
+        "summary" => "permission #{perm["mode"]} (#{perm["from"]})"
+      },
+      "r#{run_id}-permission"
+    )
+
+    # The walls are the permission (plan 394): what a mode may not write is mounted read-only.
+    rw =
+      [run_dir] ++
+        if(ctx.session_dir, do: [ctx.session_dir], else: []) ++
+        if(writes?, do: [work] ++ Prepare.git_dirs(work), else: []) ++
+        Prepare.harness_state_dirs(lane.harness) ++
+        if(perm["mode"] == "full", do: room_paths ++ roots, else: [])
+
+    ro =
+      if(writes?, do: [], else: [work] ++ Prepare.git_dirs(work)) ++
+        if(perm["mode"] == "full", do: [], else: room_paths ++ roots)
+
+    hide = Enum.map(perm["secret_paths"] || [], &Path.join(work, &1))
+    {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: ro, hide: hide})
     {argv, session_ref} = Plane.Runs.Process.wrap(walled, run_id, d.memory_max, d.cpu_quota)
 
     link.event(

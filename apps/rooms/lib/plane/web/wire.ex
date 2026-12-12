@@ -241,7 +241,8 @@ defmodule Plane.Web.Wire do
     "ask.question" => "state.changed",
     "ask.plan" => "state.changed",
     "ask.secret" => "secret.requested",
-    "ask.answered" => "operator.action"
+    "ask.answered" => "operator.action",
+    "permission" => "state.changed"
   }
 
   def event(%Event{} = e) do

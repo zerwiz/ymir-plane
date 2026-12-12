@@ -31,6 +31,10 @@ case "$mode" in
   die) exit 3 ;;
   sleep) sleep 60 ;;
   silentslow) sleep 1 ;;
+  tryall)
+    if printf 'x' > ./written 2>/dev/null; then w=work-writable; else w=work-readonly; fi
+    if [ -s ./.env ]; then e=env-readable; else e=env-hidden; fi
+    bilskirnir-run done --summary "$w $e" >/dev/null ;;
   askq) bilskirnir-run ask "Which feed should replace the dead one?" --option "Use the mirror feed and keep the room running" --option "Skip the source and tell me in the next run" >/dev/null ;;
   askone) bilskirnir-run ask "Only one way?" --option "Yes" >/dev/null ;;
   askplan) bilskirnir-run plan "1. Read the feed. 2. Rewrite the parser. 3. Run the tests." >/dev/null ;;

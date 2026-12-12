@@ -1,0 +1,6 @@
+#!/bin/sh
+# A stand-in for Ymir's bin/records/permissions.sh in tests. With $FAKE_PERMISSIONS (a JSON file) it answers
+# `get tools` from it; without, it says there is no permissions file (exit 3), as the real door does.
+[ "$1 $2" = "get tools" ] || exit 2
+[ -n "${FAKE_PERMISSIONS:-}" ] && [ -f "$FAKE_PERMISSIONS" ] || exit 3
+cat "$FAKE_PERMISSIONS"

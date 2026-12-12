@@ -19,7 +19,7 @@ defmodule Plane.Runner.Sandbox do
   end
 
   @doc "Wrap an argv. `rw` and `ro` are absolute paths; missing ones are skipped."
-  def wrap(argv, %{rw: rw, ro: ro}) do
+  def wrap(argv, %{rw: rw, ro: ro} = walls) do
     case mode() do
       :none ->
         {argv, "none"}
@@ -57,7 +57,19 @@ defmodule Plane.Runner.Sandbox do
            "/tmp",
            "--tmpfs",
            home
-         ] ++ binds ++ ["--"] ++ argv, "bwrap"}
+         ] ++ binds ++ hide(walls[:hide] || []) ++ ["--"] ++ argv, "bwrap"}
     end
+  end
+
+  # The project's secret paths (plan 394 `secret_paths`) are hidden inside the workspace: a folder becomes empty and
+  # read-only, a file becomes empty.
+  defp hide(paths) do
+    Enum.flat_map(paths, fn p ->
+      cond do
+        File.dir?(p) -> ["--tmpfs", p, "--remount-ro", p]
+        File.exists?(p) -> ["--ro-bind", "/dev/null", p]
+        true -> []
+      end
+    end)
   end
 end

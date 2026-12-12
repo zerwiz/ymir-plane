@@ -88,6 +88,20 @@ defmodule Plane.Runner.Prepare do
 
   def system_append(thread_id, _, _), do: system_append(thread_id)
 
+  @doc "What the run is told about its permission (plan 394); the walls enforce it either way."
+  def permission_note(%{"mode" => "read-only", "from" => from}),
+    do:
+      "\nYour permission is read-only (#{from}): the workspace cannot be written. Read, report, and end with bilskirnir-run.\n"
+
+  def permission_note(%{"mode" => "ask", "from" => from}),
+    do:
+      "\nYour permission is ask (#{from}): change nothing yet. Write your plan with bilskirnir-run plan, or ask with bilskirnir-run ask, and end your turn; an approved plan lets you act.\n"
+
+  def permission_note(%{"mode" => "auto-edit", "from" => from}),
+    do: "\nYour permission is auto-edit (#{from}): you may change files in the workspace only.\n"
+
+  def permission_note(_), do: ""
+
   def system_append(thread_id) do
     """
     You are running inside a room of the plane (thread #{thread_id}). When the work is finished, end with exactly one of:
