@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:16   # the runner's pg_dump is 16: a dump needs a server no newer than its tools
         env:
           POSTGRES_USER: ymir_plane
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -77,3 +77,5 @@ jobs:
       - run: mix format --check-formatted
       - run: mix compile --warnings-as-errors
       - run: mix test
+      - name: The database dump restores, and a bad one is caught (plan 413)
+        run: PLANE_TEST_BASE_URL=postgresql://ymir_plane@localhost bash tests/backup.test.sh

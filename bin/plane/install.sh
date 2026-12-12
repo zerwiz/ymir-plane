@@ -61,6 +61,8 @@ build() {
   mkdir -p "$PLANE_HOME/releases"
   cp -a "$tmp/_build/prod/rel/ymir_plane" "$dest"
   printf '%s\n' "$sha" > "$dest/REVISION"
+  # The nightly dump runs from the release, never from a working tree (plan 413; the house's pinned-runtime law).
+  install -m 0755 "$tmp/bin/plane/backup.sh" "$dest/bin/plane-backup.sh"
   printf '%s\n' "$sha" > "$PLANE_HOME/.last-build"
   say "built release $sha ($(du -sh "$dest" | cut -f1))"
 }
