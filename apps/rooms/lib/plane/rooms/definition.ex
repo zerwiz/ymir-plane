@@ -37,6 +37,7 @@ defmodule Plane.Rooms.Definition do
     lanes: [],
     skills: [],
     context_files: false,
+    secrets: [],
     paths: [],
     needs: [],
     model: nil,
@@ -98,6 +99,11 @@ defmodule Plane.Rooms.Definition do
          harness: seat["harness"] || doc["harness"],
          writer: doc["writer"],
          context_files: doc["context_files"] == true,
+         secrets:
+           for(
+             %{"name" => n, "file" => f} <- List.wrap(doc["secrets"]),
+             do: %{"name" => n, "file" => f}
+           ),
          skills: List.wrap(doc["skills"]) |> Enum.map(&to_string/1),
          paths: List.wrap(doc["paths"]) |> Enum.map(&to_string/1),
          timeout_s: timeout,

@@ -150,7 +150,14 @@ defmodule Plane.Runner.AgentServer do
     s =
       Enum.reduce(events, s, fn {type, data}, s ->
         s = %{s | seq: s.seq + 1}
-        s.link.event(s.run.thread_id, s.run.id, type, data, "r#{s.run.id}-#{s.seq}")
+
+        s.link.event(
+          s.run.thread_id,
+          s.run.id,
+          type,
+          Plane.Runner.Secrets.mask(data, s[:masks] || []),
+          "r#{s.run.id}-#{s.seq}"
+        )
 
         if type == "tool.result",
           do: %{s | tool_texts: Enum.take([data["text"] || "" | s.tool_texts], 200)},
@@ -204,6 +211,9 @@ defmodule Plane.Runner.AgentServer do
 
       match?({:down, _}, s.error) ->
         %{verdict: :failed, reason: :lane_down, detail: elem(s.error, 1)}
+
+      verdict == nil and read_ask(s.run_dir) != nil ->
+        %{verdict: :waiting, reason: :asked, ask: read_ask(s.run_dir)}
 
       verdict == nil ->
         %{verdict: :failed, reason: :no_verdict}
@@ -272,6 +282,40 @@ defmodule Plane.Runner.AgentServer do
   defp landed_line(%{"state" => "nothing"}), do: "nothing changed; nothing to land"
   defp landed_line(%{"pr_url" => url, "pr_state" => st}), do: "landed in #{url} (#{st})"
   defp landed_line(_), do: "landed"
+
+  # What the agent asked him with bilskirnir-run ask | plan | secret (plan 259 §15.11 rows 9, 10).
+  defp read_ask(dir) do
+    rd = fn f ->
+      case File.read(Path.join(dir, f)),
+        do: (
+          {:ok, v} -> v
+          _ -> nil
+        )
+    end
+
+    case rd.("ask.kind") do
+      "question" ->
+        %{
+          "kind" => "question",
+          "text" => rd.("ask.text"),
+          "options" => String.split(rd.("ask.options") || "", "\n", trim: true)
+        }
+
+      "plan" ->
+        %{"kind" => "plan", "text" => rd.("ask.text")}
+
+      "secret" ->
+        %{
+          "kind" => "secret",
+          "name" => rd.("ask.name"),
+          "file" => rd.("ask.file"),
+          "why" => rd.("ask.text")
+        }
+
+      _ ->
+        nil
+    end
+  end
 
   defp read_verdict(dir) do
     case File.read(Path.join(dir, "verdict")) do

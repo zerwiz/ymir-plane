@@ -4,6 +4,11 @@
 #   bilskirnir-run done --summary "<what was done>"    I claim success (the plane still checks the proofs)
 #   bilskirnir-run fail --reason "<why>"               I could not
 #   bilskirnir-run wake <30m|2h> "<what to do then>"   re-prompt this thread later
+#   bilskirnir-run ask "<question>" --option "<label>" --option "<label>"   ask him; 2 to 6 options, each a whole action
+#   bilskirnir-run plan <file | - | "text">            your plan, for him to approve before you change anything
+#   bilskirnir-run secret <NAME> --file <the vault's .env file> --why "<one line>"   ask for a secret by name, never its value
+#
+# After ask, plan or secret, END YOUR TURN: the plane brings his answer back as your next message.
 #
 # It writes into the run's own folder ($PLANE_RUN_DIR); the plane reads it when the harness stops. Saying "done"
 # archives nothing by itself: the plane archives only when the harness ended cleanly and every proof holds.
@@ -24,5 +29,26 @@ case "$verb" in
     tmp="$dir/.wake.$$"
     printf '%s\n%s\n' "$when" "$*" > "$tmp" && mv -f "$tmp" "$dir/wake"
     printf 'bilskirnir-run: wake in %s recorded.\n' "$when" ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  ask)
+    text="${1:?bilskirnir-run ask needs the question}"; shift
+    : > "$dir/.ask.options"
+    while [ $# -gt 0 ]; do
+      case "$1" in --option) printf '%s\n' "${2:-}" >> "$dir/.ask.options"; shift 2 ;; *) shift ;; esac
+    done
+    printf '%s' "$text" > "$dir/ask.text"; mv -f "$dir/.ask.options" "$dir/ask.options"; printf 'question' > "$dir/ask.kind"
+    printf 'bilskirnir-run: question recorded. End your turn now; his answer comes back as your next message.\n' ;;
+  plan)
+    src="${1:?bilskirnir-run plan needs a file, - for stdin, or the text}"
+    if [ "$src" = - ]; then cat > "$dir/ask.text"; elif [ -f "$src" ]; then cat "$src" > "$dir/ask.text"; else printf '%s' "$*" > "$dir/ask.text"; fi
+    printf 'plan' > "$dir/ask.kind"
+    printf 'bilskirnir-run: plan recorded. Change nothing; end your turn. He approves or rejects it.\n' ;;
+  secret)
+    name="${1:?bilskirnir-run secret needs the NAME}"; shift; file=""; why=""
+    while [ $# -gt 0 ]; do
+      case "$1" in --file) file="${2:-}"; shift 2 ;; --why) why="${2:-}"; shift 2 ;; *) shift ;; esac
+    done
+    printf '%s' "$name" > "$dir/ask.name"; printf '%s' "$file" > "$dir/ask.file"; printf '%s' "$why" > "$dir/ask.text"
+    printf 'secret' > "$dir/ask.kind"
+    printf 'bilskirnir-run: request for %s recorded. Never ask for its value in words. End your turn.\n' "$name" ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

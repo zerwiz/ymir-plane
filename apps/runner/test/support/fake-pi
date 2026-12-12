@@ -4,6 +4,8 @@
 read -r first
 printf '%s' "$first" > "$PLANE_RUN_DIR/received"
 mode=$(printf '%s' "$first" | sed -n 's/.*MODE=\([a-z]*\).*/\1/p')
+# An answer, an approval or a secret set: the thread goes on, and this stand-in finishes.
+case "$first" in *"his answer to"*|*"approved]"*) mode=done ;; *"rejected]"*) mode=silent ;; *"is now set"*) mode=usesecret ;; esac
 ev() { printf '%s\n' "$1"; }
 ev '{"type":"response","id":"plane-prompt-1","command":"prompt","success":true,"data":{"disposition":"started"}}'
 ev '{"type":"agent_start"}'
@@ -29,6 +31,13 @@ case "$mode" in
   die) exit 3 ;;
   sleep) sleep 60 ;;
   silentslow) sleep 1 ;;
+  askq) bilskirnir-run ask "Which feed should replace the dead one?" --option "Use the mirror feed and keep the room running" --option "Skip the source and tell me in the next run" >/dev/null ;;
+  askone) bilskirnir-run ask "Only one way?" --option "Yes" >/dev/null ;;
+  askplan) bilskirnir-run plan "1. Read the feed. 2. Rewrite the parser. 3. Run the tests." >/dev/null ;;
+  asksecret) bilskirnir-run secret EXAMPLE_API_KEY --file "$FAKE_SECRET_FILE" --why "to read the example feed" >/dev/null ;;
+  usesecret)
+    ev "{\"type\":\"tool_execution_end\",\"toolCallId\":\"c9\",\"toolName\":\"bash\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"key is $EXAMPLE_API_KEY\"}]},\"isError\":false}"
+    bilskirnir-run done --summary "read the feed" >/dev/null ;;
   steer) read -r second; printf '%s' "$second" > "$PLANE_RUN_DIR/steered" ;;
   walls)
     if touch "$WALL_PROBE" 2>/dev/null; then out="home=writable"; else out="home=walled"; fi
