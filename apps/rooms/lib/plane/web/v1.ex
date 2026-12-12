@@ -14,8 +14,14 @@ defmodule Plane.Web.V1 do
   alias Plane.Web.Wire
 
   plug :match
+
   # Attachments are at most 5 MB together (about 6.7 MB as base64); the parser allows a margin, the plane says no in words.
-  plug Plug.Parsers, parsers: [:json], json_decoder: Jason, pass: ["application/json"], length: 12_000_000
+  plug Plug.Parsers,
+    parsers: [:json],
+    json_decoder: Jason,
+    pass: ["application/json"],
+    length: 12_000_000
+
   plug :auth
   plug :dispatch
 

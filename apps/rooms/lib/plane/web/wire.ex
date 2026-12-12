@@ -233,7 +233,10 @@ defmodule Plane.Web.Wire do
     "arm.seated" => "state.changed",
     "arm.back" => "state.changed",
     "decision.asked" => "state.changed",
-    "decision.answered" => "operator.action"
+    "decision.answered" => "operator.action",
+    "lane.next" => "state.changed",
+    "limit.wait" => "state.changed",
+    "steer.delivered" => "user.message"
   }
 
   def event(%Event{} = e) do

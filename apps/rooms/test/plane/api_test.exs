@@ -39,6 +39,25 @@ defmodule Plane.ApiTest do
     assert t["state"] == "archived"
     assert Enum.all?(t["events"], &(&1["data"]["summary"] not in [nil, ""]))
 
+    # Every kind the plane writes travels as one of the contract's event types.
+    contract =
+      ~w(run.started agent.message user.message tool.call tool.result usage proof.result verdict state.changed operator.action secret.requested)
+
+    kinds =
+      ~w(run.prepared agent.settled agent.error agent.retry command.output lane.refused retry.scheduled slot.missed child.started child.finished landed arm.lost arm.seated arm.back decision.asked decision.answered lane.next limit.wait steer.delivered)
+
+    for k <- kinds,
+        do:
+          assert(
+            Plane.Web.Wire.event(%Plane.Threads.Event{
+              seq: 1,
+              type: k,
+              data: %{},
+              at: DateTime.utc_now()
+            }).type in contract,
+            k
+          )
+
     for k <-
           ~w(runs proofs events events_next queue wake secret_requests questions plan sign_ins context tree models actions),
         do: assert(Map.has_key?(t, k), k)
