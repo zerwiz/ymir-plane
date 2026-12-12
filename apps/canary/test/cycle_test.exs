@@ -164,6 +164,15 @@ defmodule YmirCanary.CycleTest do
     assert File.read!(ctx.alerts) =~ "the helm's wake queue is broken"
   end
 
+  test "an older clone's door that knows no --sender still seats the worker, and the sender travels", ctx do
+    cfg = %{ctx.cfg | eindri_start: eindri(ctx.dir, ctx.state, :older)}
+
+    result = Cycle.run(cfg, deliver: false)
+
+    assert result.broken == nil, YmirCanary.report(result)
+    assert File.read!(Path.join(ctx.dir, "sender.seen")) =~ "canary · testseat"
+  end
+
   test "a report door that refuses is caught at the report", ctx do
     cfg = %{ctx.cfg | eindri_start: eindri(ctx.dir, ctx.state, :refuses)}
 
@@ -214,10 +223,18 @@ defmodule YmirCanary.CycleTest do
         :delivers -> ~s(printf 'canary-report %s\\n' "$nonce" >> '#{state}/.wake-queue'; said=yes)
         :drops -> "said=yes"
         :refuses -> "said=no"
+        :older -> ~s(printf 'canary-report %s\\n' "$nonce" >> '#{state}/.wake-queue'; said=yes)
       end
 
+    # an OLDER clone's door: it knows only --id, --project and --kind, refuses any other flag, and records
+    # the sender it was handed through the environment
+    strict =
+      if mode == :older,
+        do: ~s[for a in "$@"; do case "$a" in --sender|--role|--model) echo "error: unknown flag $a" >&2; exit 2 ;; esac; done\nprintf '%s\\n' "${YMIR_SENDER:-}" > '#{dir}/sender.seen'\n],
+        else: ""
+
     script(dir, "eindri-#{mode}.sh", """
-    request="$1"; shift
+    #{strict}request="$1"; shift
     while [ $# -gt 0 ]; do [ "$1" = --id ] && id="$2"; shift; done
     nonce="$(printf '%s\\n' "$request" | sed -n 's/^CANARY \\([0-9-]*\\):.*/\\1/p')"
     tree='#{dir}'/tree-"$id"

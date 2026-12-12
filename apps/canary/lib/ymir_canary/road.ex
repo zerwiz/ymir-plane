@@ -11,14 +11,20 @@ defmodule YmirCanary.Road do
       task(cfg, run),
       "--id", run.id,
       "--project", cfg.project,
-      "--kind", cfg.kind,
-      "--sender", "arm #{cfg.machine} · canary · #{cfg.machine}"
+      "--kind", cfg.kind
     ]
+
+    # THE SENDER TRAVELS IN THE ENVIRONMENT, NOT AS A FLAG (2026-12-12). The door is the project clone's
+    # own eindri-start, on purpose, and a clone can stand at an older commit than this canary: on heimdall
+    # at 04:12 the clone refused `--sender` ("error: unknown flag --sender") and the canary called the
+    # dispatch broken while the road was whole. eindri-start reads $YMIR_SENDER as it reads --sender;
+    # an older door ignores an unknown variable where it refuses an unknown flag.
+    sender = "arm #{cfg.machine} · canary · #{cfg.machine}"
 
     # no claim: a claim is a commit in the home, and an hourly one is noise
     opts = [
       cd: cfg.project,
-      env: [{"YMIR_CLAIMS", "off"} | house_env(cfg)],
+      env: [{"YMIR_CLAIMS", "off"}, {"YMIR_SENDER", sender} | house_env(cfg)],
       timeout_s: max(div(cfg.dispatch_timeout_ms, 1000), 1)
     ]
 
