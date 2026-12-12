@@ -1,0 +1,8 @@
+# An example room. Real rooms live in the operator's home (<home>/bilskirnir/rooms/<id>/room.yaml), never here.
+id: example-command
+title: Example command room
+kind: command
+schedule: { cron: "*/10 * * * *", timezone: Etc/UTC }
+command: ["sh", "-c", "echo the slot was $PLANE_SCHEDULED_FOR"]
+timeout: 1m
+retry: { delays: [30s, 60s], pause_after: 3 }

@@ -9,6 +9,16 @@ jobs, `command` jobs with no model, wakes, child threads, and a queue of turns p
 > [!NOTE]
 > This repository was born with its gates. Read `AGENTS.md` and `RULES/` before your first change.
 
+## The apps (one OTP umbrella, Ymir's plan 392)
+
+| App | What it holds |
+|---|---|
+| `plane` | the record: PostgreSQL, Oban, the home's registries, schedules, receipts, roles |
+| `rooms` | Bilskirnir's rooms, threads, runs, the scheduler and the loopback API |
+| `runner` | the seat runner on every machine: lanes, harnesses, the walls, the outbox |
+| `arm` | the arm kept seated (plan 392 step 1) |
+| `canary` | every link of the fleet's road, proven every hour |
+
 ## What it is built on
 
 | Block | Why |

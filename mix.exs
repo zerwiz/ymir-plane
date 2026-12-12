@@ -1,50 +1,33 @@
-defmodule Plane.MixProject do
-  use Mix.Project
+defmodule YmirPlane.MixProject do
+  @moduledoc """
+  The plane (Ymir's plan 392, plan 259 §15.16): one OTP umbrella.
 
-  @version "0.1.0"
+    * `plane`  — the record: PostgreSQL, Oban, the home's registries, schedules, receipts, roles
+    * `rooms`  — Bilskirnir's rooms, threads, runs, the scheduler and the API
+    * `runner` — the seat runner: lanes, harnesses, the walls, the outbox (on every seat)
+    * `arm`    — plan 392 step 1: the arm kept seated (phase 1b)
+    * `canary` — every link of the fleet's road, proven every hour (moved in from Ymir with its history)
+  """
+  use Mix.Project
 
   def project do
     [
-      app: :ymir_plane,
-      version: @version,
-      elixir: "~> 1.17",
-      elixirc_paths: elixirc_paths(Mix.env()),
+      apps_path: "apps",
+      version: "0.2.0",
       start_permanent: Mix.env() == :prod,
-      deps: deps(),
-      aliases: aliases(),
+      deps: [],
       releases: [
         ymir_plane: [
+          applications: [
+            plane: :permanent,
+            rooms: :permanent,
+            runner: :permanent,
+            arm: :permanent
+          ],
           include_executables_for: [:unix],
           strip_beams: true
         ]
       ]
-    ]
-  end
-
-  def application do
-    [mod: {Plane.Application, []}, extra_applications: [:logger, :runtime_tools]]
-  end
-
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
-  defp elixirc_paths(_), do: ["lib"]
-
-  defp deps do
-    [
-      {:ecto_sql, "~> 3.12"},
-      {:postgrex, "~> 0.19"},
-      {:oban, "~> 2.19"},
-      {:bandit, "~> 1.6"},
-      {:plug, "~> 1.16"},
-      {:jason, "~> 1.4"},
-      {:phoenix_pubsub, "~> 2.1"}
-    ]
-  end
-
-  defp aliases do
-    [
-      setup: ["deps.get", "ecto.setup"],
-      "ecto.setup": ["ecto.create", "ecto.migrate"],
-      test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"]
     ]
   end
 end

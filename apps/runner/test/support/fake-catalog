@@ -1,0 +1,6 @@
+#!/bin/sh
+# A stand-in for bin/model/catalog.sh in tests: test/model is listed, nothing else is.
+[ "$1" = --has ] || exit 2
+[ "$2" = test/model ] && exit 0
+[ "$2" = anthropic/claude-test ] && exit 0
+exit 1

@@ -1,0 +1,5 @@
+path	why
+systems/canary/mix.exs	the umbrella: the canary shares the build and the lock, and its OTP app is named canary to match its folder
+systems/canary/lib/ymir_canary/config.ex	the default root is the pinned Ymir runtime, not the tree the canary lives in; two home paths are written with Path.join (the same paths; the plane's private guard refuses a tilde path in a public file)
+systems/canary/test/cycle_test.exs	the catalogue rows are read from that Ymir root, and said when none is on the seat
+systems/canary/lib/ymir_canary/road.ex	a doc comment names the brief as <home>/hodd/... (the plane's private guard refuses the bare home path in a public file); no code changed

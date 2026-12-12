@@ -1,0 +1,17 @@
+#!/bin/sh
+# A stand-in for Ymir's bin/seat/arm-seat.sh in tests. $FAKE_ARM/state holds whole | lost | notheart | broken;
+# `ensure` makes it whole only when $FAKE_ARM/fixable exists. Every call is written to $FAKE_ARM/calls.
+echo "$1" >> "$FAKE_ARM/calls"
+state=$(cat "$FAKE_ARM/state")
+case "$1" in
+  ensure)
+    if [ -e "$FAKE_ARM/fixable" ]; then echo whole > "$FAKE_ARM/state"; echo "ymir-arm: seated"; exit 0; fi
+    echo "ymir-arm: herdr did not start the pane"; exit 1 ;;
+  status)
+    case "$state" in
+      whole)    printf 'arm[1]{heart,pane,pi_pid,lock_owner,channel_holder,whole}:\n  "yes","arm:1","4242","4242","4242","yes"\n'; exit 0 ;;
+      lost)     printf 'arm[1]{heart,pane,pi_pid,lock_owner,channel_holder,whole}:\n  "yes","none","none","none","none","no"\n'; exit 1 ;;
+      notheart) printf 'arm[1]{heart,pane,pi_pid,lock_owner,channel_holder,whole}:\n  "no","none","none","1","1","no"\n'; exit 1 ;;
+      broken)   echo "herdr: command not found"; exit 2 ;;
+    esac ;;
+esac

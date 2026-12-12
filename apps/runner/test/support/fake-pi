@@ -1,0 +1,54 @@
+#!/bin/sh
+# A stand-in for `pi --mode rpc` in tests. It reads the first command (the prompt) and acts out the ending the
+# prompt names: MODE=done | write | falsedone | silent | fail | die | limit | sleep.
+read -r first
+printf '%s' "$first" > "$PLANE_RUN_DIR/received"
+mode=$(printf '%s' "$first" | sed -n 's/.*MODE=\([a-z]*\).*/\1/p')
+ev() { printf '%s\n' "$1"; }
+ev '{"type":"response","id":"plane-prompt-1","command":"prompt","success":true,"data":{"disposition":"started"}}'
+ev '{"type":"agent_start"}'
+ev '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"echo working"}}'
+ev '{"type":"tool_execution_end","toolCallId":"c1","toolName":"bash","result":{"content":[{"type":"text","text":"console-news-ok"}]},"isError":false}'
+case "$mode" in
+  done) bilskirnir-run done --summary "did the thing" >/dev/null ;;
+  write) printf 'new %s\n' "$$" > "$FAKE_RECORD"; bilskirnir-run done --summary "wrote the record" >/dev/null ;;
+  falsedone) bilskirnir-run done --summary "claims it wrote the record" >/dev/null ;;
+  fail) bilskirnir-run fail --reason "the source was down" >/dev/null ;;
+  commit)
+    printf 'from the plane\n' > made-by-run.txt && git add made-by-run.txt && git -c user.name=t -c user.email=t@example.org commit -qm "run" \
+      && bilskirnir-run done --summary "committed on $(git branch --show-current)" >/dev/null ;;
+  push)
+    printf 'from the plane\n' > made-by-run.txt && git add made-by-run.txt && git -c user.name=t -c user.email=t@example.org commit -qm "run" \
+      && git push -q origin HEAD 2>/dev/null && bilskirnir-run done --summary "pushed" >/dev/null ;;
+  dirty) printf 'left behind\n' > loose.txt; bilskirnir-run done --summary "claims done" >/dev/null ;;
+  retried)
+    ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"Request timed out.","usage":{"input":1,"output":0}}}'
+    ev '{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":10,"errorMessage":"Request timed out."}'
+    bilskirnir-run done --summary "after a retry" >/dev/null ;;
+  failthenerror) bilskirnir-run fail --reason "gave up" >/dev/null; mode=limit ;;
+  die) exit 3 ;;
+  sleep) sleep 60 ;;
+  silentslow) sleep 1 ;;
+  steer) read -r second; printf '%s' "$second" > "$PLANE_RUN_DIR/steered" ;;
+  walls)
+    if touch "$WALL_PROBE" 2>/dev/null; then out="home=writable"; else out="home=walled"; fi
+    if touch ./inside 2>/dev/null; then out="$out work=writable"; else out="$out work=walled"; fi
+    if [ -r "$WALL_SECRET" ]; then out="$out secret=readable"; else out="$out secret=hidden"; fi
+    bilskirnir-run done --summary "$out" >/dev/null ;;
+esac
+if [ "$mode" = limitonce ]; then
+  if [ -e "$FAKE_LIMIT_ONCE" ]; then bilskirnir-run done --summary "done on the second lane" >/dev/null; mode=done; else : > "$FAKE_LIMIT_ONCE"; mode=limitreset; fi
+fi
+if [ "$mode" = limit ]; then
+  ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429 Too Many Requests: rate limit reached","usage":{"input":10,"output":0}}}'
+elif [ "$mode" = limitreset ]; then
+  ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: plan limit reached, try again in 2 minutes","usage":{"input":10,"output":0}}}'
+elif [ "$mode" = credit ]; then
+  ev '{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"402 insufficient credit balance","usage":{"input":10,"output":0}}}'
+else
+  ev '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"I am finished."}],"stopReason":"stop","usage":{"input":120,"output":30}}}'
+fi
+ev '{"type":"agent_end","messages":[]}'
+ev '{"type":"agent_settled","aborted":false}'
+cat > /dev/null
+exit 0
