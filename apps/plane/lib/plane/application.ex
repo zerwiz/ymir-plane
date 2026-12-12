@@ -18,6 +18,15 @@ defmodule Plane.Application do
         []
       end
 
+    children =
+      children ++
+        if(
+          Plane.Role.plane?() and Plane.Records.Mirror.enabled?() and
+            Plane.Role.worker?(:records),
+          do: [Plane.Records.Mirror],
+          else: []
+        )
+
     Supervisor.start_link(children, strategy: :one_for_one, name: Plane.Supervisor)
   end
 end
