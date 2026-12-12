@@ -98,6 +98,7 @@ skills: [self-archive]          # the plane's own skill: end with bilskirnir-run
 writer: <writer id>             # its proofs decide whether "done" is true
 project: <project id>           # work in a worktree on eindri/<thread id> in that project's clone
 paths: [<a folder the run may write>]
+read: [<a folder the run may read>]   # the walls hide the home; these are shown again, read-only
 ```
 
 The run sees `bilskirnir-run` on its PATH:
@@ -117,11 +118,40 @@ proof:
   - record_changed_during_run: true
   - exit_zero: "<command> --check <record>"
   - tool_output_contains: "ok-marker"
+  - shadow_walls: true            # only for a room in shadow (below)
 ```
+
+A `command` room with a writer is proven the same way: exit 0 and every proof.
 
 Settings for the runner (in `plane.env`): `PLANE_PI_BIN` (the real pi, not a wrapper), `PLANE_PATH` (what the run's
 PATH ends with), `PLANE_SANDBOX` (`none` to turn the walls off), `PLANE_SANDBOX_RO` (folders the harness needs to
 read), `PLANE_YMIR_RUNTIME` (where Ymir's catalogue and project road live).
+
+## A room in shadow
+
+A job moves into the plane **beside** whatever runs it today, for a set number of days, and in that time it must
+never write the live record. Its prompt or command stays the same; its surroundings change:
+
+```yaml
+shadow:
+  ends: "2026-12-19"              # when its days in shadow end; the switch itself is the operator's
+  mounts:                         # optional
+    - live: <live folder>         # the folder the run believes it writes
+      shadow: <shadow folder>     # what it writes instead
+      seed: [record.json]         # copied from live into the shadow before each run
+```
+
+- With `mounts`, the run is walled (`bwrap`) and each shadow folder is mounted over its live one, so the run's own
+  paths land in the shadow. An agent room keeps its usual walls; a `command` room sees the whole system read-only
+  and may write only its shadow folders. A seat that cannot build walls (no bwrap, or bwrap refused by the
+  system, as on Ubuntu 24.04 without an AppArmor profile for it) opens the thread as `shadow_unwalled` and runs
+  nothing.
+- Before each seed, the file the last run left is kept in `<shadow>/.history/` (the newest 50), so the shadow can be
+  read side by side with the live record.
+- The room's writer must name a record inside a shadow folder and carry `shadow_walls: true`. A plane that does not
+  know shadows refuses that proof, so the room can never run unwalled there.
+- Every run writes a `shadow` event first ("SHADOW until …"), and `/rooms` shows `shadow: {ends}`.
+- The switch: drop the `shadow` key and point the writer at the live record.
 
 ## The arm keeper (plan 392 step 1)
 

@@ -155,8 +155,6 @@ defmodule Plane.Rooms.Loader do
     end)
   end
 
-  @proof_kinds ~w(record_changed_during_run exit_zero tool_output_contains)
-
   defp proof_problem(nil), do: nil
 
   defp proof_problem(list) when is_list(list) do
@@ -164,9 +162,9 @@ defmodule Plane.Rooms.Loader do
       %{} = m when map_size(m) == 1 ->
         [{k, _}] = Map.to_list(m)
 
-        if k in @proof_kinds,
+        if k in Plane.Proofs.kinds(),
           do: nil,
-          else: "unknown proof #{inspect(k)}; known: #{Enum.join(@proof_kinds, ", ")}"
+          else: "unknown proof #{inspect(k)}; known: #{Enum.join(Plane.Proofs.kinds(), ", ")}"
 
       other ->
         "a proof is one `kind: value` pair, got #{inspect(other)}"
@@ -187,6 +185,9 @@ defmodule Plane.Rooms.Loader do
         Map.has_key?(taken, d.writer) ->
           {good, [{d.id, "writer #{d.writer} already belongs to room #{taken[d.writer]}"} | bad],
            taken}
+
+        why = Plane.Shadow.writer_problem(d, writers[d.writer]) ->
+          {good, [{d.id, why} | bad], taken}
 
         true ->
           {[d | good], bad, Map.put(taken, d.writer, d.id)}

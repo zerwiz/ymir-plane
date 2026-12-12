@@ -7,8 +7,44 @@ defmodule Plane.Runs do
   alias Plane.Threads.{Run, Thread}
 
   @spec execute(Definition.t(), Thread.t(), Run.t()) :: map()
-  def execute(%Definition{kind: "command"} = d, %Thread{} = t, %Run{} = run) do
+  def execute(%Definition{kind: "command", shadow: %{}} = d, %Thread{} = t, %Run{} = run) do
+    case Plane.Shadow.walled?(d) && Plane.Shadow.wall_check() do
+      {:error, why} ->
+        %{
+          verdict: :failed,
+          reason: :shadow_unwalled,
+          detail: why <> "; a shadow run never runs unwalled"
+        }
+
+      _ ->
+        case Plane.Shadow.prepare(d, run.id) do
+          {:ok, binds} ->
+            Plane.Threads.event(t.id, run.id, "shadow", Plane.Shadow.note(d, binds))
+            command(d, t, run, binds)
+
+          {:error, why} ->
+            %{verdict: :failed, reason: :shadow_unwalled, detail: why}
+        end
+    end
+  end
+
+  def execute(%Definition{kind: "command"} = d, %Thread{} = t, %Run{} = run),
+    do: command(d, t, run, nil)
+
+  def execute(%Definition{kind: kind}, _t, _run) do
+    %{
+      verdict: :failed,
+      reason: :not_supported,
+      detail: "a #{kind} room runs on its seat runner, not as a plane job"
+    }
+  end
+
+  defp command(d, t, run, binds) do
+    # Taken after the shadow is seeded: a shadow room's record is its shadow file.
+    before = Plane.Proofs.snapshot(d.writer_def)
+
     args = %{
+      shadow_binds: binds,
       argv: d.command,
       run: run,
       caller: self(),
@@ -30,15 +66,46 @@ defmodule Plane.Runs do
       {:error, other} -> %{verdict: :failed, reason: :spawn_failed, detail: inspect(other)}
     end
     |> command_verdict()
+    |> proven(d, t, run, before, binds)
   end
 
-  def execute(%Definition{kind: kind}, _t, _run) do
-    %{
-      verdict: :failed,
-      reason: :not_supported,
-      detail: "a #{kind} room runs on its seat runner, not as a plane job"
+  # A command room with a writer is proven like an agent room: exit 0 is not enough, every proof must hold.
+  defp proven(
+         %{verdict: :proven} = r,
+         %Definition{writer_def: %{} = w} = d,
+         t,
+         run,
+         before,
+         binds
+       ) do
+    ctx = %{
+      shadow:
+        d.shadow &&
+          %{mounts: length(Plane.Shadow.mounts_of(d)), bound: length(binds || [])}
     }
+
+    proofs = Plane.Proofs.check(w, before, [r[:tail] || ""], ctx)
+
+    for {name, ok, detail} <- proofs do
+      Plane.Threads.event(t.id, run.id, "proof.result", %{
+        "name" => name,
+        "ok" => ok,
+        "detail" => detail,
+        "summary" => "#{name}: #{if ok, do: "holds", else: "FAILS"}"
+      })
+    end
+
+    case Enum.find(proofs, fn {_, ok, _} -> not ok end) do
+      nil ->
+        r
+
+      {name, _, detail} ->
+        %{r | verdict: :failed}
+        |> Map.merge(%{reason: :proof_failed, detail: "#{name} (#{detail})"})
+    end
   end
+
+  defp proven(r, _d, _t, _run, _before, _binds), do: r
 
   defp await(pid, run_id, timeout_s) do
     ref = Process.monitor(pid)

@@ -44,7 +44,7 @@ defmodule Plane.ApiTest do
       ~w(run.started agent.message user.message tool.call tool.result usage proof.result verdict state.changed operator.action secret.requested)
 
     kinds =
-      ~w(run.prepared agent.settled agent.error agent.retry command.output lane.refused retry.scheduled slot.missed child.started child.finished landed arm.lost arm.seated arm.back decision.asked decision.answered lane.next limit.wait steer.delivered)
+      ~w(run.prepared agent.settled agent.error agent.retry command.output lane.refused retry.scheduled slot.missed child.started child.finished landed arm.lost arm.seated arm.back decision.asked decision.answered lane.next limit.wait steer.delivered shadow)
 
     for k <- kinds,
         do:

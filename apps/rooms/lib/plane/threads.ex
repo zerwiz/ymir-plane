@@ -4,7 +4,7 @@ defmodule Plane.Threads do
   leaves it open with a named reason (plan 259 §7):
 
     `agent_reported` `no_verdict` `proof_failed` `crash` `timeout` `lane_limit` `lane_down` `plane_restart`
-    `skipped_overlap` `not_supported`
+    `skipped_overlap` `not_supported` `shadow_unwalled`
   """
   import Ecto.Query
   alias Ecto.Multi
@@ -1069,6 +1069,9 @@ defmodule Plane.Threads do
 
       "lane_down" ->
         "No lane could take this run#{detail && ": " <> detail}.\nCheck the room's lanes and model against the catalogue, then retry."
+
+      "shadow_unwalled" ->
+        "This room is in shadow and its walls could not be built#{detail && ": " <> detail}.\nInstall bwrap on its seat (a shadow run never runs unwalled), then retry."
 
       "spawn_failed" ->
         "The run could not be started#{detail && ": " <> detail}.\nCheck the room's command and folder, then retry."

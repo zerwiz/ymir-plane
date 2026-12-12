@@ -18,8 +18,11 @@ defmodule Plane.Runner.Sandbox do
     end
   end
 
-  @doc "Wrap an argv. `rw` and `ro` are absolute paths; missing ones are skipped."
-  def wrap(argv, %{rw: rw, ro: ro}) do
+  @doc """
+  Wrap an argv. `rw` and `ro` are absolute paths; missing ones are skipped. `binds` (optional) are `{source, target}`
+  pairs mounted last, so a room in shadow sees its shadow folder where its live folder was (`Plane.Shadow`).
+  """
+  def wrap(argv, %{rw: rw, ro: ro} = walls) do
     case mode() do
       :none ->
         {argv, "none"}
@@ -57,7 +60,7 @@ defmodule Plane.Runner.Sandbox do
            "/tmp",
            "--tmpfs",
            home
-         ] ++ binds ++ ["--"] ++ argv, "bwrap"}
+         ] ++ binds ++ Plane.Shadow.bind_args(walls[:binds] || []) ++ ["--"] ++ argv, "bwrap"}
     end
   end
 end

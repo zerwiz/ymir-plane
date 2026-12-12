@@ -37,7 +37,7 @@ defmodule Plane.Runner.Exec do
             "model" => lane.model
           })
 
-          execute(order, d, lane, link)
+          shadowed(order, d, lane, link)
       end
 
     link.finish(
@@ -52,12 +52,57 @@ defmodule Plane.Runner.Exec do
     result
   end
 
-  defp execute(order, d, lane, link) do
+  # A room in shadow (plan 259 §9.2) runs only behind walls that mount its shadow folders over the live ones.
+  defp shadowed(order, d, lane, link) do
+    run_id = order["run"]["id"]
+    thread_id = order["thread"]["id"]
+
+    cond do
+      is_nil(d.shadow) or order["kind"] == "turn" ->
+        execute(order, d, lane, link, [])
+
+      Plane.Shadow.walled?(d) and Sandbox.mode() != :bwrap ->
+        %{
+          verdict: :failed,
+          reason: :shadow_unwalled,
+          detail: "this seat runs without walls (bwrap), and a shadow run never runs unwalled"
+        }
+
+      Plane.Shadow.walled?(d) and Plane.Shadow.wall_check() != :ok ->
+        {:error, why} = Plane.Shadow.wall_check()
+
+        %{
+          verdict: :failed,
+          reason: :shadow_unwalled,
+          detail: why <> "; a shadow run never runs unwalled"
+        }
+
+      true ->
+        case Plane.Shadow.prepare(d, run_id) do
+          {:ok, binds} ->
+            link.event(
+              thread_id,
+              run_id,
+              "shadow",
+              Plane.Shadow.note(d, binds),
+              "r#{run_id}-shadow"
+            )
+
+            execute(order, d, lane, link, binds)
+
+          {:error, why} ->
+            %{verdict: :failed, reason: :shadow_unwalled, detail: why}
+        end
+    end
+  end
+
+  defp execute(order, d, lane, link, binds) do
     run_id = order["run"]["id"]
     thread_id = order["thread"]["id"]
     run_dir = Prepare.run_folder(run_id, d)
     {work, note} = Prepare.workspace(thread_id, d, run_dir)
-    record_before = Plane.Runner.Proofs.snapshot(d.writer_def)
+    # Taken after the shadow is seeded: a shadow room's record is its shadow file.
+    record_before = Plane.Proofs.snapshot(d.writer_def)
 
     {secret_env, secret_values} =
       Plane.Runner.Secrets.read((order["thread"]["secrets"] || []) ++ (d.secrets || []))
@@ -94,7 +139,8 @@ defmodule Plane.Runner.Exec do
         Prepare.git_dirs(work) ++
         Prepare.harness_state_dirs(lane.harness) ++ Enum.map(d.paths, &Plane.Home.expand/1)
 
-    {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: []})
+    ro = Enum.map(d.read, &Plane.Home.expand/1)
+    {walled, walls} = Sandbox.wrap(lane.module.argv(ctx), %{rw: rw, ro: ro, binds: binds})
     {argv, session_ref} = Plane.Runs.Process.wrap(walled, run_id, d.memory_max, d.cpu_quota)
 
     link.event(
@@ -125,6 +171,12 @@ defmodule Plane.Runner.Exec do
       timeout_s: d.timeout_s,
       writer_def: d.writer_def,
       record_before: record_before,
+      shadow:
+        d.shadow &&
+          %{
+            mounts: length(Plane.Shadow.mounts_of(d)),
+            bound: if(walls == "bwrap", do: length(binds), else: 0)
+          },
       worktree: note["worktree"],
       env:
         %{

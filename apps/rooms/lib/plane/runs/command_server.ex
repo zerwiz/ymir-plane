@@ -26,8 +26,12 @@ defmodule Plane.Runs.CommandServer do
   defp start(a, run, caller) do
     ref = Process.monitor(caller)
 
+    # A room in shadow runs behind walls: the system read-only, its shadow folders over the live ones.
+    argv =
+      if a[:shadow_binds], do: Plane.Shadow.wrap_command(a.argv, a.shadow_binds), else: a.argv
+
     {[exe | args], session_ref} =
-      Plane.Runs.Process.wrap(a.argv, run.id, a[:memory_max] || "1G", a[:cpu_quota])
+      Plane.Runs.Process.wrap(argv, run.id, a[:memory_max] || "1G", a[:cpu_quota])
 
     port =
       Port.open({:spawn_executable, System.find_executable(exe) || exe}, [

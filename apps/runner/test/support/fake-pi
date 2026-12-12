@@ -39,6 +39,10 @@ case "$mode" in
     ev "{\"type\":\"tool_execution_end\",\"toolCallId\":\"c9\",\"toolName\":\"bash\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"key is $EXAMPLE_API_KEY\"}]},\"isError\":false}"
     bilskirnir-run done --summary "read the feed" >/dev/null ;;
   steer) read -r second; printf '%s' "$second" > "$PLANE_RUN_DIR/steered" ;;
+  readonly)
+    if [ "$(cat "$READ_FILE" 2>/dev/null)" = "shown" ]; then out="read=shown"; else out="read=hidden"; fi
+    if touch "$READ_FILE.new" 2>/dev/null; then out="$out write=allowed"; else out="$out write=refused"; fi
+    bilskirnir-run done --summary "$out" >/dev/null ;;
   walls)
     if touch "$WALL_PROBE" 2>/dev/null; then out="home=writable"; else out="home=walled"; fi
     if touch ./inside 2>/dev/null; then out="$out work=writable"; else out="$out work=walled"; fi

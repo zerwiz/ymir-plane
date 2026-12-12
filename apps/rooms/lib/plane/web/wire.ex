@@ -29,7 +29,9 @@ defmodule Plane.Web.Wire do
       running_threads: (counts["running"] || 0) + (counts["queued"] || 0),
       lanes: d["lanes"] || [],
       writer: d["writer"],
-      seat: r.seat
+      seat: r.seat,
+      # A room in shadow runs beside the live job and never writes its record (plan 259 §9.2).
+      shadow: d["shadow"] && %{ends: d["shadow"]["ends"]}
     }
   end
 
@@ -238,6 +240,7 @@ defmodule Plane.Web.Wire do
     "lane.next" => "state.changed",
     "limit.wait" => "state.changed",
     "steer.delivered" => "user.message",
+    "shadow" => "state.changed",
     "ask.question" => "state.changed",
     "ask.plan" => "state.changed",
     "ask.secret" => "secret.requested",
