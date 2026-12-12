@@ -114,6 +114,46 @@ defmodule Plane.ShadowTest do
     assert File.read!(Path.join(live, "record.json")) == "live\n"
   end
 
+  test "bwrap that is installed but refused (user namespaces restricted) opens shadow_unwalled, never a crash",
+       %{home: home, live: live, shadow: shadow} do
+    bin = Path.join(home, "fakebin")
+    File.mkdir_p!(bin)
+    fake = Path.join(bin, "bwrap")
+
+    File.write!(
+      fake,
+      "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n"
+    )
+
+    File.chmod!(fake, 0o755)
+    path = System.get_env("PATH")
+    System.put_env("PATH", bin <> ":" <> path)
+    Application.put_env(:plane, :shadow_walls, :bwrap)
+    :persistent_term.erase({Plane.Shadow, :probe})
+
+    on_exit(fn ->
+      System.put_env("PATH", path)
+      Application.delete_env(:plane, :shadow_walls)
+      :persistent_term.erase({Plane.Shadow, :probe})
+    end)
+
+    command_room(
+      home,
+      "refused",
+      "0 * * * *",
+      ~s(["sh", "-c", "echo written > #{live}/record.json"]),
+      shadow_yaml(live, shadow)
+    )
+
+    Loader.load_all()
+    {:ok, t} = Threads.run_now("refused")
+    drain()
+    t = Threads.get(t.id)
+    assert {t.state, t.reason} == {"open", "shadow_unwalled"}
+    assert t.verdict =~ "uid map"
+    assert File.read!(Path.join(live, "record.json")) == "live\n"
+  end
+
   test "a command room with a writer is proven by its proofs, not by exit 0 alone", %{home: home} do
     record = Path.join(home, "plain.txt")
     File.write!(record, "same\n")
@@ -130,6 +170,7 @@ defmodule Plane.ShadowTest do
        %{home: home, live: live, shadow: shadow} do
     if System.find_executable("bwrap") == nil, do: flunk("bwrap is not installed")
     Application.put_env(:plane, :shadow_walls, :bwrap)
+    :persistent_term.erase({Plane.Shadow, :probe})
 
     probe =
       Path.join(System.user_home!(), ".plane-shadow-probe-#{System.unique_integer([:positive])}")

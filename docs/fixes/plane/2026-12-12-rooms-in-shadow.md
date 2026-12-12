@@ -17,7 +17,10 @@ archived on exit 0 even when it named a writer whose proofs did not hold.
   `<shadow>/.history/` (newest 50 per file).
 - **Agent rooms** keep their walls and gain the mounts. **Command rooms** in shadow run in `bwrap` with the whole
   system read-only and only their shadow folders writable.
-- **Never unwalled:** a seat that cannot build walls opens the thread as `shadow_unwalled` and starts nothing.
+- **Never unwalled:** a seat that cannot build walls opens the thread as `shadow_unwalled` and starts nothing. "Can"
+  is proven, not assumed: `bwrap` must answer a probe (kept ten minutes). Found on a heart running Ubuntu 24.04:
+  bwrap is installed but refused (`setting up uid map: Permission denied`, AppArmor's restriction on unprivileged
+  user namespaces), so a check for the executable alone would have started a shadow run and crashed it.
 - **The `shadow_walls` proof:** holds only when the run was walled with every mount of its room. The loader refuses
   a shadow room whose writer names a record outside its shadow folders, or lacks this proof. An older plane does not
   know the proof and refuses the writer, so a room file written for shadow can never run live by accident.
@@ -29,9 +32,9 @@ archived on exit 0 even when it named a writer whose proofs did not hold.
 
 ## Proof
 
-- `mix test`: 118 tests, 0 failures. New: a shadow room loads and bad ones are refused by name; a writer on the
-  live record, or without `shadow_walls`, refuses its room; no walls opens `shadow_unwalled` and the live file is
-  unchanged (command and agent); a command room in real `bwrap` reads its seed, writes "the live record" into the
+- `mix test`: 119 tests, 0 failures. New: a shadow room loads and bad ones are refused by name; a writer on the
+  live record, or without `shadow_walls`, refuses its room; no walls, or a bwrap that is installed but refused, opens
+  `shadow_unwalled` and the live file is unchanged (command and agent); a command room in real `bwrap` reads its seed, writes "the live record" into the
   shadow, cannot write the real home, keeps the last result in `.history/` on the next run, and the live file stays
   byte for byte; an agent room in real `bwrap` does the same with `shadow_walls` holding; `read:` shows a hidden
   folder read-only; a command room whose writer's proof fails opens as `proof_failed`.

@@ -205,13 +205,56 @@ defmodule Plane.Shadow do
       bind_args(binds) ++ ["--"] ++ argv
   end
 
-  @doc "Can this seat build walls? (`PLANE_SANDBOX=none` or the `:sandbox` setting `:none` says no.)"
-  def can_wall? do
+  @doc """
+  Can this seat build walls? `:ok`, or `{:error, why}`. `PLANE_SANDBOX=none` (or the `:sandbox` setting `:none`) says
+  no; else `bwrap` must be there **and work**: a system that restricts user namespaces (Ubuntu 24.04's AppArmor
+  default) has bwrap installed but refuses it, and a shadow run must never start and then crash on that. The probe's
+  answer is kept for ten minutes.
+  """
+  def wall_check do
     case Application.get_env(:plane, :shadow_walls) || Application.get_env(:plane, :sandbox) ||
            System.get_env("PLANE_SANDBOX") do
-      m when m in ["none", :none] -> false
-      _ -> System.find_executable("bwrap") != nil
+      m when m in ["none", :none] ->
+        {:error, "walls are turned off on this seat (PLANE_SANDBOX=none)"}
+
+      _ ->
+        probe()
     end
+  end
+
+  def can_wall?, do: wall_check() == :ok
+
+  @probe_s 600
+
+  defp probe do
+    exe = System.find_executable("bwrap")
+    now = System.monotonic_time(:second)
+
+    case :persistent_term.get({__MODULE__, :probe}, nil) do
+      {^exe, at, answer} when now - at < @probe_s ->
+        answer
+
+      _ ->
+        answer =
+          if exe do
+            case System.cmd(exe, ["--ro-bind", "/", "/", "--dev", "/dev", "--", "true"],
+                   stderr_to_stdout: true
+                 ) do
+              {_, 0} ->
+                :ok
+
+              {out, code} ->
+                {:error, "bwrap is refused on this seat (exit #{code}: #{String.trim(out)})"}
+            end
+          else
+            {:error, "bwrap is not installed on this seat"}
+          end
+
+        :persistent_term.put({__MODULE__, :probe}, {exe, now, answer})
+        answer
+    end
+  rescue
+    e -> {:error, "bwrap could not be tried: " <> Exception.message(e)}
   end
 
   @doc "The event a shadow run writes first, so every reader sees it is a shadow."

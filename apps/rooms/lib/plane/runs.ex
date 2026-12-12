@@ -8,15 +8,15 @@ defmodule Plane.Runs do
 
   @spec execute(Definition.t(), Thread.t(), Run.t()) :: map()
   def execute(%Definition{kind: "command", shadow: %{}} = d, %Thread{} = t, %Run{} = run) do
-    cond do
-      Plane.Shadow.walled?(d) and not Plane.Shadow.can_wall?() ->
+    case Plane.Shadow.walled?(d) && Plane.Shadow.wall_check() do
+      {:error, why} ->
         %{
           verdict: :failed,
           reason: :shadow_unwalled,
-          detail: "this seat cannot build walls (bwrap), and a shadow run never runs unwalled"
+          detail: why <> "; a shadow run never runs unwalled"
         }
 
-      true ->
+      _ ->
         case Plane.Shadow.prepare(d, run.id) do
           {:ok, binds} ->
             Plane.Threads.event(t.id, run.id, "shadow", Plane.Shadow.note(d, binds))

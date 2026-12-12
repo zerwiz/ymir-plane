@@ -65,7 +65,16 @@ defmodule Plane.Runner.Exec do
         %{
           verdict: :failed,
           reason: :shadow_unwalled,
-          detail: "this seat cannot build walls (bwrap), and a shadow run never runs unwalled"
+          detail: "this seat runs without walls (bwrap), and a shadow run never runs unwalled"
+        }
+
+      Plane.Shadow.walled?(d) and Plane.Shadow.wall_check() != :ok ->
+        {:error, why} = Plane.Shadow.wall_check()
+
+        %{
+          verdict: :failed,
+          reason: :shadow_unwalled,
+          detail: why <> "; a shadow run never runs unwalled"
         }
 
       true ->

@@ -143,8 +143,9 @@ shadow:
 
 - With `mounts`, the run is walled (`bwrap`) and each shadow folder is mounted over its live one, so the run's own
   paths land in the shadow. An agent room keeps its usual walls; a `command` room sees the whole system read-only
-  and may write only its shadow folders. A seat that cannot build walls opens the thread as `shadow_unwalled` and
-  runs nothing.
+  and may write only its shadow folders. A seat that cannot build walls (no bwrap, or bwrap refused by the
+  system, as on Ubuntu 24.04 without an AppArmor profile for it) opens the thread as `shadow_unwalled` and runs
+  nothing.
 - Before each seed, the file the last run left is kept in `<shadow>/.history/` (the newest 50), so the shadow can be
   read side by side with the live record.
 - The room's writer must name a record inside a shadow folder and carry `shadow_walls: true`. A plane that does not
