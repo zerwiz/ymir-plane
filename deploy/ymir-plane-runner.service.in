@@ -1,0 +1,30 @@
+# ymir-plane-runner.service — this seat's runner for the plane on the heart (plan 259 §15.12).
+# Rendered by bin/plane/install.sh runner. Do not edit the rendered copy; change this template.
+[Unit]
+Description=ymir-plane runner: this seat runs the work placed on it, for the plane on the heart
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=__ENV_FILE__
+Environment=PLANE_ROLE=runner
+Environment=RELEASE_TMP=%t/ymir-plane-runner/tmp
+Environment=PLANE_RUNNER_TOKEN_FILE=%t/ymir-plane-runner/token
+# The seat's record-door token (plan 194, PR #1031), read from the vault at each start into a folder only this
+# user can read, in memory (the runtime dir), never on disk.
+RuntimeDirectory=ymir-plane-runner
+RuntimeDirectoryMode=0700
+ExecStartPre=/bin/sh -c 'umask 077; mkdir -p "$RUNTIME_DIRECTORY/tmp"; python3 -I __YMIR__/bin/ward/door_ward.py emit > "$RUNTIME_DIRECTORY/token"'
+ExecStart=__CURRENT__/bin/ymir_plane start
+KillMode=mixed
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+MemoryHigh=__MEMORY_HIGH__
+MemoryMax=__MEMORY_MAX__
+Nice=5
+
+[Install]
+WantedBy=default.target

@@ -7,6 +7,10 @@
 #   bin/plane/install.sh status                the unit, the release it runs, and /health
 #   bin/plane/install.sh measure               idle memory (unit and BEAM), release size, database size
 #   bin/plane/install.sh uninstall             stop and disable the unit (releases and the database are kept)
+#   bin/plane/install.sh runner [--plane URL]  this seat's runner only (no database), reaching the plane at URL
+#                                              (default: the heart's tailnet name, port 3897, from the fleet registry),
+#                                              with this seat's record-door token through the heart's ward (plan 259 §15.12)
+#   bin/plane/install.sh runner-uninstall      stop and disable the runner unit
 #
 # Where things go (all overridable):
 #   PLANE_HOME      ${XDG_DATA_HOME:-~/.local/share}/ymir-plane     releases/<sha>, current -> releases/<sha>
@@ -97,8 +101,55 @@ prove() {
   die "no /health answer on loopback port $p after 60 s"
 }
 
+# The heart's tailnet name from the fleet registry: the runner's road to the plane (never a public road, never a tunnel).
+heart_url() {
+  local reg="${YMIR_FLEET_REGISTRY:-${YMIR_HOME:-$HOME/Documents/ymirhome}/hodd/data/fleet.json}"
+  python3 -I - "$reg" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+h = (d.get("hosts") or {}).get(d.get("heart") or "", {})
+name = h.get("tailnet") or ""
+print(f"http://{name}:3897" if name else "")
+PY
+}
+
+runner_install() {
+  local plane="" ymir="${PLANE_YMIR_RUNTIME:-$HOME/ymir-runtime}" env_file
+  while [ $# -gt 0 ]; do case "$1" in --plane) plane="${2:-}"; shift 2 ;; *) shift ;; esac; done
+  [ -n "$plane" ] || plane="$(heart_url)"
+  [ -n "$plane" ] || die "no plane address: pass --plane URL (the fleet registry names no heart)"
+  [ -f "$ymir/bin/ward/door_ward.py" ] || die "no Ymir runtime at $ymir (its door ward gives this seat's token)"
+  python3 -I "$ymir/bin/ward/door_ward.py" emit >/dev/null 2>&1 || die "this seat holds no record-door token: bin/ward/door-token.sh issue <seat>"
+  env_file="${XDG_CONFIG_HOME:-$HOME/.config}/ymir-plane/runner.env"
+  mkdir -p "$(dirname "$env_file")"
+  umask 077
+  {
+    printf '# The runner of this seat (bin/plane/install.sh runner wrote it; edit it here).\n'
+    printf 'PLANE_URL=%s\n' "$plane"
+    printf 'PLANE_STATE_DIR=%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/ymir-plane-runner"
+    printf 'PLANE_OUTBOX_DIR=%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/ymir-plane-runner/outbox"
+    # what this seat's harnesses need, carried over from the plane's own env file when it has one
+    grep -E '^(PLANE_PI_BIN|PLANE_PATH|PLANE_CLAUDE_BIN|PLANE_RUNNER_MAX_LOAD|PLANE_RUNNER_MIN_FREE_MB|PLANE_RUNNER_SLOTS)=' "$PLANE_ENV_FILE" 2>/dev/null || true
+  } > "$env_file"
+  ensure_env; build; flip "$(cat "$PLANE_HOME/.last-build")"
+  mkdir -p "$PLANE_UNIT_DIR"
+  sed -e "s|__ENV_FILE__|$env_file|" -e "s|__CURRENT__|$PLANE_HOME/current|g" -e "s|__YMIR__|$ymir|g" \
+      -e "s|__MEMORY_HIGH__|${PLANE_MEMORY_HIGH:-384M}|" -e "s|__MEMORY_MAX__|${PLANE_MEMORY_MAX:-512M}|" \
+      "$ROOT/deploy/ymir-plane-runner.service.in" > "$PLANE_UNIT_DIR/ymir-plane-runner.service"
+  systemctl --user daemon-reload
+  systemctl --user enable ymir-plane-runner.service >/dev/null 2>&1
+  systemctl --user restart ymir-plane-runner.service
+  sleep 3
+  say "runner: $(systemctl --user is-active ymir-plane-runner.service), reaching $plane"
+}
+
 case "${1:-}" in
   build) build ;;
+  runner) shift; runner_install "$@" ;;
+  runner-uninstall)
+    systemctl --user disable --now ymir-plane-runner.service 2>/dev/null || true
+    rm -f "$PLANE_UNIT_DIR/ymir-plane-runner.service"; systemctl --user daemon-reload
+    say "runner unit removed" ;;
   install)
     ensure_env; build; flip "$(cat "$PLANE_HOME/.last-build")"; render_unit
     systemctl --user enable "$UNIT" >/dev/null 2>&1
