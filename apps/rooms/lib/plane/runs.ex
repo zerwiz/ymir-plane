@@ -20,7 +20,7 @@ defmodule Plane.Runs do
         case Plane.Shadow.prepare(d, run.id) do
           {:ok, binds} ->
             Plane.Threads.event(t.id, run.id, "shadow", Plane.Shadow.note(d, binds))
-            command(d, t, run, binds)
+            command(d, t, run, walls(binds))
 
           {:error, why} ->
             %{verdict: :failed, reason: :shadow_unwalled, detail: why}
@@ -38,6 +38,11 @@ defmodule Plane.Runs do
       detail: "a #{kind} room runs on its seat runner, not as a plane job"
     }
   end
+
+  # A room with mounts is walled or refused above. A room with none needs no walls: it takes them on a seat that
+  # can build them, and runs plainly where it cannot (an empty list would still be wrapped, and crash).
+  defp walls([]), do: if(Plane.Shadow.can_wall?(), do: [])
+  defp walls(binds), do: binds
 
   defp command(d, t, run, binds) do
     # Taken after the shadow is seeded: a shadow room's record is its shadow file.
