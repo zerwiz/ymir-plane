@@ -49,6 +49,7 @@ defmodule YmirCanary.Cycle do
 
   def run(cfg, opts \\ []) do
     run = new_run(cfg)
+    Road.claim(cfg, run)
     services = Enum.map(@services, fn {name, _} -> service(cfg, name) end)
     # a dead arm cannot be woken: the road is not driven into it
     arm_ok? = Enum.any?(services, &match?(%{link: :arm, state: :ok}, &1))
@@ -74,7 +75,7 @@ defmodule YmirCanary.Cycle do
   defp deliver?(cfg), do: rem(div(System.os_time(:second), 3600), cfg.deliver_every) == 0
 
   defp service(cfg, name) do
-    result(name, guarded(cfg.probe_timeout_ms, fn -> apply(Probes, name, [cfg]) end))
+    result(name, guarded(cfg.probe_timeout_ms, fn -> Probes.check(name, cfg) end))
   end
 
   defp drive(cfg, run, arm_ok?, deliver?) do
@@ -128,5 +129,7 @@ defmodule YmirCanary.Cycle do
 
   defp result(name, {:ok, detail}), do: %{link: name, state: :ok, detail: detail}
   defp result(name, {:error, reason}), do: %{link: name, state: :broken, detail: reason}
+  # the operator stopped it at the desk: not a break, and no alert
+  defp result(name, {:off, detail}), do: %{link: name, state: :off, detail: detail}
   defp skipped(name, why), do: %{link: name, state: :skipped, detail: why}
 end

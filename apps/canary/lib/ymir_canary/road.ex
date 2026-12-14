@@ -31,12 +31,28 @@ defmodule YmirCanary.Road do
     case Shell.run("bash", args, opts) do
       {:ok, out} ->
         case meta(cfg, run.id) do
-          %{"worktree" => tree} -> {:ok, "an Eindri is seated", Map.put(run, :worktree, tree)}
+          %{"worktree" => tree} ->
+            commits_nothing(cfg, run.id)
+            {:ok, "an Eindri is seated", Map.put(run, :worktree, tree)}
+
           _ -> {:error, "eindri-start said yes but recorded no worktree: #{Shell.tail(out)}"}
         end
 
       {:error, reason} ->
         {:error, "eindri-start could not seat the worker (#{reason})"}
+    end
+  end
+
+  # THE WORKER COMMITS NOTHING (P-0073). eindri-start has no flag for that (its --kind names the harness), so the
+  # seat is recorded as a ship and the arm calls its done "nothing committed". The record says scout instead,
+  # which both the arm (kind) and the terminal act (mode) already exempt.
+  defp commits_nothing(cfg, id) do
+    path = Path.join(cfg.state, "#{id}.meta")
+
+    with {:ok, text} <- File.read(path) do
+      kept = for line <- String.split(text, "\n", trim: true), not String.match?(line, ~r/^(kind|mode)=/), do: line
+      File.write!(path <> ".tmp", Enum.join(kept ++ ["kind=scout", "mode=scout"], "\n") <> "\n")
+      File.rename!(path <> ".tmp", path)
     end
   end
 
@@ -339,6 +355,72 @@ defmodule YmirCanary.Road do
     end
   end
 
+  @doc "Say which process drives this round, so a later start can tell a live round from an orphaned one."
+  def claim(cfg, run) do
+    pid = System.pid()
+    File.write(owner_file(cfg, run.id), "#{pid} #{started(pid)}\n")
+  end
+
+  @doc """
+  Closes this seat's orphaned rounds (P-0084): a release flip or a reboot kills the round's closer with the old
+  unit. A round is orphaned when the process that claimed it is gone, or it never claimed one. Its errand is ended
+  as failed (unless it already ended), then its pane, worktree and records go. Answers the ids it closed.
+  """
+  def close_orphans(cfg) do
+    for meta <- Path.wildcard(Path.join(cfg.state, "canary-#{cfg.seat_key}-*.meta")),
+        id = Path.basename(meta, ".meta"),
+        not owned?(cfg, id),
+        close_orphan(cfg, id) == :ok,
+        do: id
+  end
+
+  defp close_orphan(cfg, id) do
+    with :ok <- end_errand(cfg, id), do: stop_worker(cfg, id)
+  end
+
+  defp end_errand(cfg, id) do
+    with {:ok, text} <- File.read(Path.join(cfg.state, "#{id}.status")),
+         last when is_binary(last) <- text |> String.split("\n", trim: true) |> List.last(),
+         true <- Regex.match?(~r/^(done|failed|resolved)\b/, last) do
+      :ok
+    else
+      _ ->
+        args = [cfg.acclaim, id, "--terminal", "failed", "--line", "orphaned by a restart of the canary"]
+
+        case Shell.run("bash", args, env: house_env(cfg)) do
+          {:ok, _} ->
+            :ok
+
+          {:error, reason} ->
+            IO.puts(:stderr, "canary: could not end the orphaned round #{id}: #{reason}")
+            :error
+        end
+    end
+  end
+
+  defp owner_file(cfg, id), do: Path.join(cfg.state, "#{id}.canary-owner")
+
+  # the start time catches a pid that has been handed to another process
+  defp owned?(cfg, id) do
+    with {:ok, text} <- File.read(owner_file(cfg, id)),
+         [pid | recorded] <- String.split(text),
+         true <- Regex.match?(~r/^[1-9][0-9]*$/, pid) do
+      if File.dir?("/proc/self"),
+        do: recorded == [started(pid)],
+        else: match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
+    else
+      _ -> false
+    end
+  end
+
+  # field 22 of /proc/<pid>/stat; "" where there is no such process (or no /proc)
+  defp started(pid) do
+    case File.read("/proc/#{pid}/stat") do
+      {:ok, stat} -> stat |> String.split(") ") |> List.last() |> String.split() |> Enum.at(19)
+      _ -> ""
+    end
+  end
+
   @doc "Clean up after every run: the worker's pane, worktree and records, and a pull request that never merged."
   def cleanup(cfg, run) do
     if run[:pr] && !run[:merged] do
@@ -347,28 +429,35 @@ defmodule YmirCanary.Road do
     end
 
     if run[:worktree], do: close_worker(cfg, run)
+    File.rm(owner_file(cfg, run.id))
     :ok
   end
 
   defp close_worker(cfg, run) do
     # said first, so the liveness sweep does not report the closed pane as a dead worker
     File.write(Path.join(cfg.state, "#{run.id}.status"), "done: closed by the canary\n", [:append])
-    stop = [cfg.engine, "stop", run.id, "--remove-worktree", "--force"]
+    stop_worker(cfg, run.id)
+  end
+
+  defp stop_worker(cfg, id) do
+    stop = [cfg.engine, "stop", id, "--remove-worktree", "--force"]
 
     case Shell.run("bash", stop, env: house_env(cfg)) do
       {:ok, _} ->
-        Shell.run(cfg.git, ["-C", cfg.project, "branch", "-D", "eindri/#{run.id}"])
-        forget(cfg, run.id)
+        Shell.run(cfg.git, ["-C", cfg.project, "branch", "-D", "eindri/#{id}"])
+        forget(cfg, id)
+        :ok
 
       # the records are kept, so the worker can still be found and closed by hand
       {:error, reason} ->
-        IO.puts(:stderr, "canary: could not close the worker #{run.id}: #{reason}")
+        IO.puts(:stderr, "canary: could not close the worker #{id}: #{reason}")
+        :error
     end
   end
 
   # only what carries this run's own id; the pull request's brief stays, as any errand's does
   defp forget(cfg, "canary-" <> _ = id) do
-    for suffix <- ~w(launch.sh meta sender status), do: File.rm(Path.join(cfg.state, "#{id}.#{suffix}"))
+    for suffix <- ~w(launch.sh meta sender status canary-owner), do: File.rm(Path.join(cfg.state, "#{id}.#{suffix}"))
     File.rm_rf(Path.join([cfg.home, "hodd/data", id]))
   end
 

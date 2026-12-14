@@ -26,7 +26,7 @@ defmodule YmirCanary.CycleTest do
     alerts = Path.join(dir, "alerts.log")
     notify = script(dir, "notify.sh", ~s(printf '%s\\n' "$*" >> '#{alerts}'\n))
     closed = Path.join(dir, "closed.log")
-    engine = script(dir, "engine.sh", ~s(printf '%s %s\\n' "$BROKK_STATE_OVERRIDE" "$*" >> '#{closed}'\n))
+    engine = script(dir, "engine.sh", ~s(printf '%s %s\\n' "$BROKK_STATE_OVERRIDE" "$*" >> '#{closed}'\ncat "$BROKK_STATE_OVERRIDE/$2.meta" >> '#{dir}/meta.seen' 2>/dev/null || true\n))
 
     cfg =
       Config.load(
@@ -39,6 +39,9 @@ defmodule YmirCanary.CycleTest do
         doors_url: url(doors),
         honcho_url: url(honcho),
         eindri_start: eindri(dir, state, :delivers),
+        acclaim: acclaim(dir),
+        switch_dir: Path.join(dir, "switched-off"),
+        heart: nil,
         engine: engine,
         notify: notify,
         home_door: script(dir, "home-door.sh", ~s(echo 'a write lands on the heart and the backup is fresh'\n)),
@@ -208,7 +211,108 @@ defmodule YmirCanary.CycleTest do
     assert {:error, _} = YmirCanary.Road.review(%{cfg | review_timeout_ms: 200}, %{pr: "7"})
   end
 
+  test "the worker is recorded as one that commits nothing", ctx do
+    Cycle.run(ctx.cfg, deliver: false)
+
+    seen = File.read!(Path.join(ctx.dir, "meta.seen"))
+    assert seen =~ "kind=scout\n"
+    assert seen =~ "mode=scout\n"
+    refute seen =~ "kind=ship"
+    refute seen =~ "direct-PR"
+  end
+
+  test "a start closes this seat's orphaned rounds, and only those", ctx do
+    mine = "canary-#{ctx.cfg.seat_key}-"
+    seat(ctx, mine <> "orphan", "working: seated")
+    seat(ctx, mine <> "ended", "failed: orphaned, closed by hand")
+    seat(ctx, mine <> "live", "working: seated")
+    seat(ctx, mine <> "reused", "working: seated")
+    seat(ctx, "canary-otherseat-1", "working: seated")
+    YmirCanary.Road.claim(ctx.cfg, %{id: mine <> "live"})
+    # a live pid with another start time is another process: the round's own is gone
+    File.write!(Path.join(ctx.state, mine <> "reused.canary-owner"), "#{System.pid()} 1\n")
+
+    closed = YmirCanary.Road.close_orphans(ctx.cfg)
+
+    assert Enum.sort(closed) == Enum.map(~w(ended orphan reused), &(mine <> &1))
+
+    acclaimed = ctx.dir |> Path.join("acclaim.log") |> File.read!() |> String.split("\n", trim: true) |> Enum.sort()
+
+    assert acclaimed ==
+             for(n <- ~w(orphan reused), do: "#{mine}#{n} --terminal failed --line orphaned by a restart of the canary")
+
+    stopped = File.read!(ctx.closed)
+    assert stopped =~ "stop #{mine}orphan --remove-worktree --force"
+    refute stopped =~ "#{mine}live"
+    refute stopped =~ "otherseat"
+    assert File.exists?(Path.join(ctx.state, mine <> "live.meta"))
+    refute File.exists?(Path.join(ctx.state, mine <> "orphan.meta"))
+  end
+
+  test "a round that cannot be ended keeps its records for the next start", ctx do
+    id = "canary-#{ctx.cfg.seat_key}-stuck"
+    seat(ctx, id, "working: seated")
+    cfg = %{ctx.cfg | acclaim: script(ctx.dir, "acclaim-down.sh", "exit 1\n")}
+
+    assert YmirCanary.Road.close_orphans(cfg) == []
+    assert File.exists?(Path.join(ctx.state, id <> ".meta"))
+    refute File.exists?(ctx.closed)
+  end
+
+  test "a restart waits for the hourly slot unless the last verdict is older than an hour", ctx do
+    now = ~U[2026-01-01 12:00:00Z]
+    assert YmirCanary.Clock.first_wait(ctx.cfg, now) == 0
+
+    File.mkdir_p!(Path.join(ctx.state, "canary"))
+    latest = Path.join(ctx.state, "canary/latest.json")
+    File.write!(latest, ~s({"at":"2026-01-01T11:50:00Z"}))
+    assert YmirCanary.Clock.first_wait(ctx.cfg, now) == 3_000_000
+
+    File.write!(latest, ~s({"at":"2026-01-01T10:59:00Z"}))
+    assert YmirCanary.Clock.first_wait(ctx.cfg, now) == 0
+  end
+
+  test "a link switched off at the desk is off, not broken, and raises no alert", ctx do
+    File.write!(
+      Path.join(ctx.state, "desk-switches.json"),
+      ~s({"services":[{"service":"honcho","state":"off","by":"op","at":"14:55"}]})
+    )
+
+    result = Cycle.run(%{ctx.cfg | honcho_url: "http://127.0.0.1:1/health"}, deliver: false)
+
+    assert result.broken == nil, YmirCanary.report(result)
+    assert %{state: :off, detail: "switched off at the desk since 14:55"} = link(result, :honcho)
+    assert %{"green" => true, "needs_you" => []} = gimle_record(ctx)
+    refute File.exists?(ctx.alerts)
+  end
+
+  test "the desk's mark counts, here and on the heart, and no switch leaves the link broken", ctx do
+    cfg = %{ctx.cfg | honcho_url: "http://127.0.0.1:1/health"}
+    assert {:error, _} = YmirCanary.Probes.check(:honcho, cfg)
+
+    File.mkdir_p!(cfg.switch_dir)
+    File.write!(Path.join(cfg.switch_dir, "honcho"), "2026-12-13T14:55:00\n")
+    assert {:off, "switched off at the desk since 2026-12-13T14:55:00"} = YmirCanary.Probes.check(:honcho, cfg)
+
+    ssh = script(ctx.dir, "ssh.sh", "#!/bin/sh\nfor a; do last=$a; done\neval \"$last\"\n")
+    File.chmod!(ssh, 0o755)
+    assert {:off, _} = YmirCanary.Probes.check(:honcho, %{cfg | heart: "op@heart", ssh: ssh})
+
+    # the desk's own file says it is on again: a leftover mark does not hide a break
+    File.write!(Path.join(ctx.state, "desk-switches.json"), ~s({"honcho":{"state":"on"}}))
+    assert {:error, _} = YmirCanary.Probes.check(:honcho, cfg)
+  end
+
   # ── stand-ins ────────────────────────────────────────────────────────────────────────────────
+  defp link(result, name), do: Enum.find(result.links, &(&1.link == name))
+
+  defp seat(ctx, id, status) do
+    File.write!(Path.join(ctx.state, id <> ".meta"), "kind=ship\n")
+    File.write!(Path.join(ctx.state, id <> ".status"), status <> "\n")
+  end
+
+  defp acclaim(dir), do: script(dir, "acclaim.sh", ~s(printf '%s\\n' "$*" >> '#{dir}/acclaim.log'\n))
+
   defp write_lease(state, pid, session) do
     File.write!(
       Path.join(state, ".arm.lease"),
@@ -239,7 +343,7 @@ defmodule YmirCanary.CycleTest do
     nonce="$(printf '%s\\n' "$request" | sed -n 's/^CANARY \\([0-9-]*\\):.*/\\1/p')"
     tree='#{dir}'/tree-"$id"
     mkdir -p "$tree/.canary-work"
-    printf 'worktree=%s\\n' "$tree" > '#{state}'/"$id".meta
+    printf 'kind=ship\\nmode=direct-PR\\nworktree=%s\\n' "$tree" > '#{state}'/"$id".meta
     printf '%s\\n' "$nonce" > "$tree/.canary-work/beat.txt"
     #{send_line}
     printf '  "arm","holder","%s",""\\n' "$said" > "$tree/.canary-work/reply.out"

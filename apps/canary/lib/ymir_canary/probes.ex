@@ -1,6 +1,19 @@
 defmodule YmirCanary.Probes do
   @moduledoc "The long-lived services. Each answers {:ok, detail} or {:error, reason in plain words}."
-  alias YmirCanary.Shell
+  alias YmirCanary.{Shell, Switches}
+
+  # the links the desk can switch off, and the service each one stands on
+  @switched %{honcho: "honcho"}
+
+  @doc "A link's probe, read against the operator's switches: a switched-off link is {:off, detail}, never broken."
+  def check(name, cfg) do
+    with {:error, _} = broken <- apply(__MODULE__, name, [cfg]) do
+      case @switched[name] && Switches.off(cfg, @switched[name]) do
+        nil -> broken
+        since -> {:off, "switched off at the desk" <> since}
+      end
+    end
+  end
 
   @doc """
   The arm is held only when somebody can receive a wake: a live holder, a fresh heartbeat, AND a live

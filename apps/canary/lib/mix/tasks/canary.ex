@@ -9,7 +9,7 @@ defmodule Mix.Tasks.Canary do
   dry-run, so a proving run does not page anybody.
   """
   use Mix.Task
-  alias YmirCanary.{Clock, Config, Cycle, Probes}
+  alias YmirCanary.{Clock, Config, Cycle, Probes, Road}
 
   @impl true
   def run(argv) do
@@ -30,7 +30,7 @@ defmodule Mix.Tasks.Canary do
 
         states =
           for name <- [:arm, :bridge, :doors, :honcho] do
-            {state, detail} = apply(Probes, name, [cfg])
+            {state, detail} = Probes.check(name, cfg)
             IO.puts("#{state}\t#{name}\t#{detail}\t#{Cycle.entry(name)}")
             state
           end
@@ -38,7 +38,9 @@ defmodule Mix.Tasks.Canary do
         if :error in states, do: exit({:shutdown, 1})
 
       ["run"] ->
-        {:ok, _} = Clock.start_link(Config.load())
+        cfg = Config.load()
+        for id <- Road.close_orphans(cfg), do: IO.puts("canary: closed the orphaned round #{id}")
+        {:ok, _} = Clock.start_link(cfg)
         Process.sleep(:infinity)
 
       _ ->
