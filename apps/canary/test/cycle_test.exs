@@ -69,6 +69,23 @@ defmodule YmirCanary.CycleTest do
     assert %{"green" => true, "needs_you" => []} = gimle_record(ctx)
   end
 
+  # P-0050: the governor refusing a new worker is the system working, not a broken road
+  test "a machine that holds new workers is skipped, never broken", ctx do
+    door =
+      script(ctx.dir, "held.sh", ~s|echo "governor: hold, no fleet machine has room now" >&2
+echo "error: this machine holds new workers (the governor, plan 419) — no errand was seated" >&2
+exit 3\n|)
+
+    result = Cycle.run(%{ctx.cfg | eindri_start: door}, deliver: false)
+
+    assert result.broken == nil, YmirCanary.report(result)
+    refute File.exists?(ctx.alerts)
+    assert %{state: :skipped, detail: detail} = Enum.find(result.links, &(&1.link == :dispatch))
+    assert detail =~ "holds new workers"
+    assert %{state: :skipped, detail: after_it} = Enum.find(result.links, &(&1.link == :work))
+    assert after_it =~ "holds new workers"
+  end
+
   test "writes waiting in the journal are a Needs you row", ctx do
     door = script(ctx.dir, "home-down.sh", ~s|echo "3 write(s) wait in this seat's journal"; exit 1\n|)
     Cycle.run(%{ctx.cfg | home_door: door}, deliver: false)

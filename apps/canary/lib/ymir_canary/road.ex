@@ -39,9 +39,15 @@ defmodule YmirCanary.Road do
         end
 
       {:error, reason} ->
-        {:error, "eindri-start could not seat the worker (#{reason})"}
+        if held?(reason),
+          do: {:held, "this machine holds new workers (the governor), so no round was driven"},
+          else: {:error, "eindri-start could not seat the worker (#{reason})"}
     end
   end
+
+  # A HOLD IS NOT A BREAK (P-0050): eindri-start exits 3 and says so when the governor keeps new workers off this
+  # machine. That is the system working; every other refusal stays a broken road.
+  defp held?(reason), do: String.starts_with?(reason, "exit 3:") and reason =~ "holds new workers"
 
   # THE WORKER COMMITS NOTHING (P-0073). eindri-start has no flag for that (its --kind names the harness), so the
   # seat is recorded as a ship and the arm calls its done "nothing committed". The record says scout instead,

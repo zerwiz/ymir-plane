@@ -86,7 +86,7 @@ defmodule YmirCanary.Cycle do
             {[skipped(name, "the arm is down") | rows], run, stopped}
 
           stopped ->
-            {[skipped(name, "after the break at #{stopped}") | rows], run, stopped}
+            {[skipped(name, stopped) | rows], run, stopped}
 
           name in [:pr, :brief, :review, :merge] and not deliver? ->
             {[skipped(name, "not this run") | rows], run, stopped}
@@ -99,7 +99,10 @@ defmodule YmirCanary.Cycle do
 
             case guarded(deadline + grace, fn -> apply(Road, name, [cfg, run]) end) do
               {:ok, detail, next} -> {[result(name, {:ok, detail}) | rows], next, nil}
-              {:error, _} = error -> {[result(name, error) | rows], salvage(cfg, run, name), name}
+              {:held, why} -> {[skipped(name, why) | rows], run, why}
+
+              {:error, _} = error ->
+                {[result(name, error) | rows], salvage(cfg, run, name), "after the break at #{name}"}
             end
         end
       end)
