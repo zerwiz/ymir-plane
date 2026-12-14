@@ -85,6 +85,9 @@ defmodule YmirCanary.Cycle do
           not arm_ok? ->
             {[skipped(name, "the arm is down") | rows], run, stopped}
 
+          match?({:held, _}, stopped) ->
+            {[skipped(name, "after the hold at #{elem(stopped, 1)}") | rows], run, stopped}
+
           stopped ->
             {[skipped(name, "after the break at #{stopped}") | rows], run, stopped}
 
@@ -99,6 +102,8 @@ defmodule YmirCanary.Cycle do
 
             case guarded(deadline + grace, fn -> apply(Road, name, [cfg, run]) end) do
               {:ok, detail, next} -> {[result(name, {:ok, detail}) | rows], next, nil}
+              # held on purpose: not broken, and nothing after it is driven
+              {:off, _} = held -> {[result(name, held) | rows], run, {:held, name}}
               {:error, _} = error -> {[result(name, error) | rows], salvage(cfg, run, name), name}
             end
         end
