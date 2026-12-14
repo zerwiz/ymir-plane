@@ -458,7 +458,19 @@ defmodule YmirCanary.Road do
   # only what carries this run's own id; the pull request's brief stays, as any errand's does
   defp forget(cfg, "canary-" <> _ = id) do
     for suffix <- ~w(launch.sh meta sender status canary-owner), do: File.rm(Path.join(cfg.state, "#{id}.#{suffix}"))
-    File.rm_rf(Path.join([cfg.home, "hodd/data", id]))
+    drop_data(cfg, id)
+  end
+
+  # A folder the home's git tracks is a record and stays (Rule 11): a sync by name had committed two runs'
+  # folders, and removing them left tracked files missing on the seat.
+  defp drop_data(cfg, id) do
+    dir = Path.join("hodd/data", id)
+
+    case Shell.run(cfg.git, ["-C", cfg.home, "ls-files", "--", dir]) do
+      {:ok, out} -> if String.trim(out) == "", do: File.rm_rf(Path.join(cfg.home, dir))
+      # not a git home: nothing is tracked
+      {:error, _} -> unless File.exists?(Path.join(cfg.home, ".git")), do: File.rm_rf(Path.join(cfg.home, dir))
+    end
   end
 
   # a canary started from inside a seat must not hand that seat's private shelf to the engine

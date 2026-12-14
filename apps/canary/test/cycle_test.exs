@@ -104,6 +104,23 @@ defmodule YmirCanary.CycleTest do
     assert File.read!(other) == "kept"
   end
 
+  test "a run record the home's git tracks is never removed", ctx do
+    home = Path.join(ctx.dir, "tracked-home")
+    for id <- ["canary-kept", "canary-gone"] do
+      File.mkdir_p!(Path.join(home, "hodd/data/#{id}"))
+      File.write!(Path.join(home, "hodd/data/#{id}/brief.md"), "the brief")
+    end
+
+    {_, 0} = System.cmd("git", ["-C", home, "init", "-q"])
+    {_, 0} = System.cmd("git", ["-C", home, "add", "hodd/data/canary-kept"])
+    cfg = %{ctx.cfg | home: home, git: "git"}
+
+    for id <- ["canary-kept", "canary-gone"], do: YmirCanary.Road.cleanup(cfg, %{id: id, worktree: "w"})
+
+    assert File.exists?(Path.join(home, "hodd/data/canary-kept/brief.md"))
+    refute File.exists?(Path.join(home, "hodd/data/canary-gone"))
+  end
+
   test "the request is filed and shipped before the pull request is marked ready", ctx do
     {cfg, log} = brief_doors(ctx, "exit 0")
 
