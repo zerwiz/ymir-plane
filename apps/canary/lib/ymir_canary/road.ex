@@ -39,7 +39,12 @@ defmodule YmirCanary.Road do
         end
 
       {:error, reason} ->
-        {:error, "eindri-start could not seat the worker (#{reason})"}
+        # A HOLD IS THE SYSTEM WORKING (P-0050). The governor refuses a seat on a machine with no headroom; that is
+        # no break in the road and raises no alert. Its refusal is read from its words: eindri-start also exits 3
+        # when herdr refuses a seat, which is a break.
+        if String.contains?(reason, "holds new workers"),
+          do: {:off, "the governor holds new workers on this seat"},
+          else: {:error, "eindri-start could not seat the worker (#{reason})"}
     end
   end
 

@@ -184,6 +184,18 @@ defmodule YmirCanary.CycleTest do
     assert result.broken.link == :report, YmirCanary.report(result)
   end
 
+  test "a machine the governor holds is held, not broken, and raises no alert", ctx do
+    cfg = %{ctx.cfg | eindri_start: eindri(ctx.dir, ctx.state, :held)}
+
+    result = Cycle.run(cfg, deliver: false)
+
+    assert result.broken == nil, YmirCanary.report(result)
+    assert %{state: :off, detail: "the governor holds new workers" <> _} = link(result, :dispatch)
+    assert %{state: :skipped, detail: "after the hold at dispatch"} = link(result, :work)
+    assert %{"green" => true, "needs_you" => []} = gimle_record(ctx)
+    refute File.exists?(ctx.alerts)
+  end
+
   test "a rework verdict is waited through, and the timeout says what was last seen", ctx do
     cfg = %{ctx.cfg | gh: gh(ctx.dir, "bbbbbbbbbbbb", "The judge asks for rework on head `bbbbbbbbbbbb` (1 item)")}
 
@@ -321,6 +333,16 @@ defmodule YmirCanary.CycleTest do
   end
 
   # eindri-start's stand-in: seats a "worker" that writes its file and reports as the mode says
+  # the real door's words when the governor refuses a seat (bin/agents/eindri-start.sh, exit 3)
+  defp eindri(dir, _state, :held) do
+    script(dir, "eindri-held.sh", """
+    echo 'governor: REFUSED' >&2
+    echo 'error: this machine holds new workers (the governor, plan 419) — no errand was seated' >&2
+    echo 'help: start it on the machine named "elsewhere" above, or YMIR_GOVERNOR=off' >&2
+    exit 3
+    """)
+  end
+
   defp eindri(dir, state, mode) do
     send_line =
       case mode do
