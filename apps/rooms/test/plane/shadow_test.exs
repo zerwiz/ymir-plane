@@ -114,6 +114,30 @@ defmodule Plane.ShadowTest do
     assert File.read!(Path.join(live, "record.json")) == "live\n"
   end
 
+  test "a shadow room with no mounts needs no walls: a refused bwrap never crashes it", %{home: home} do
+    bin = Path.join(home, "nowallbin")
+    File.mkdir_p!(bin)
+    fake = Path.join(bin, "bwrap")
+    File.write!(fake, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n")
+    File.chmod!(fake, 0o755)
+    path = System.get_env("PATH")
+    System.put_env("PATH", bin <> ":" <> path)
+    Application.put_env(:plane, :shadow_walls, :bwrap)
+    :persistent_term.erase({Plane.Shadow, :probe})
+
+    on_exit(fn ->
+      System.put_env("PATH", path)
+      Application.delete_env(:plane, :shadow_walls)
+      :persistent_term.erase({Plane.Shadow, :probe})
+    end)
+
+    command_room(home, "nomounts", "0 * * * *", "[\"true\"]", "shadow: { ends: \"2026-12-19\" }")
+    Loader.load_all()
+    {:ok, t} = Threads.run_now("nomounts")
+    drain()
+    assert %{state: "archived"} = Threads.get(t.id)
+  end
+
   test "bwrap that is installed but refused (user namespaces restricted) opens shadow_unwalled, never a crash",
        %{home: home, live: live, shadow: shadow} do
     bin = Path.join(home, "fakebin")
