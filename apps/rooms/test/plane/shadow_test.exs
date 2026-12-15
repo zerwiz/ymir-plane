@@ -94,7 +94,7 @@ defmodule Plane.ShadowTest do
     assert refused["b"] =~ "must carry the proof shadow_walls"
   end
 
-  test "a seat that cannot build walls never runs a shadow room: it opens as shadow_unwalled",
+  test "a seat that cannot build walls opens no shadow thread and says so on Needs you",
        %{home: home, live: live, shadow: shadow} do
     Application.put_env(:plane, :shadow_walls, :none)
     on_exit(fn -> Application.delete_env(:plane, :shadow_walls) end)
@@ -108,9 +108,16 @@ defmodule Plane.ShadowTest do
     )
 
     Loader.load_all()
-    {:ok, t} = Threads.run_now("nowalls")
-    drain()
-    assert %{state: "open", reason: "shadow_unwalled"} = Threads.get(t.id)
+    assert {:error, {:shadow_unwalled, why}} = Threads.run_now("nowalls")
+    assert why =~ "walls are turned off"
+    assert Threads.list(room: "nowalls") == []
+
+    assert Enum.any?(
+             Plane.Web.Wire.needs(),
+             &(&1.kind == "shadow_unwalled" and &1.room_id == "nowalls" and
+                 &1.sentence =~ "walls are turned off")
+           )
+
     assert File.read!(Path.join(live, "record.json")) == "live\n"
   end
 
@@ -138,7 +145,33 @@ defmodule Plane.ShadowTest do
     assert %{state: "archived"} = Threads.get(t.id)
   end
 
-  test "bwrap that is installed but refused (user namespaces restricted) opens shadow_unwalled, never a crash",
+  test "the scheduler gives a shadow room no work while its walls cannot be built",
+       %{home: home, live: live, shadow: shadow} do
+    Application.put_env(:plane, :shadow_walls, :none)
+    on_exit(fn -> Application.delete_env(:plane, :shadow_walls) end)
+
+    command_room(
+      home,
+      "sched",
+      "*/10 * * * *",
+      ~s(["sh", "-c", "echo written > #{live}/record.json"]),
+      shadow_yaml(live, shadow)
+    )
+
+    Loader.load_all(utc("2026-12-12T00:05:00Z"))
+    Scheduler.tick(utc("2026-12-12T00:10:01Z"))
+    assert Threads.list(room: "sched") == []
+    assert Rooms.get("sched").next_due_at == utc("2026-12-12T00:20:00Z")
+
+    assert Enum.any?(
+             Plane.Web.Wire.needs(),
+             &(&1.kind == "shadow_unwalled" and &1.room_id == "sched")
+           )
+
+    assert File.read!(Path.join(live, "record.json")) == "live\n"
+  end
+
+  test "bwrap that is installed but refused (user namespaces restricted) refuses the work and says so on Needs you",
        %{home: home, live: live, shadow: shadow} do
     bin = Path.join(home, "fakebin")
     File.mkdir_p!(bin)
@@ -170,11 +203,16 @@ defmodule Plane.ShadowTest do
     )
 
     Loader.load_all()
-    {:ok, t} = Threads.run_now("refused")
-    drain()
-    t = Threads.get(t.id)
-    assert {t.state, t.reason} == {"open", "shadow_unwalled"}
-    assert t.verdict =~ "uid map"
+    assert {:error, {:shadow_unwalled, why}} = Threads.run_now("refused")
+    assert why =~ "uid map"
+    assert Threads.list(room: "refused") == []
+
+    assert Enum.any?(
+             Plane.Web.Wire.needs(),
+             &(&1.kind == "shadow_unwalled" and &1.room_id == "refused" and
+                 &1.sentence =~ "uid map")
+           )
+
     assert File.read!(Path.join(live, "record.json")) == "live\n"
   end
 

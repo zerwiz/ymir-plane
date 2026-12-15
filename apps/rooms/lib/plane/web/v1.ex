@@ -140,6 +140,11 @@ defmodule Plane.Web.V1 do
         {:error, :not_found} ->
           {:error, {404, "not_found", "There is no room named #{id}."}}
 
+        {:error, {:shadow_unwalled, why}} ->
+          {:error,
+           {409, "shadow_unwalled",
+            "Room #{id} is in shadow and cannot be walled: #{why}. It will not run unwalled."}}
+
         {:error, e} ->
           {:error, {409, "not_now", "Room #{id} cannot run now: #{inspect(e)}."}}
       end

@@ -371,6 +371,8 @@ defmodule Plane.Web.Wire do
   # ── needs and projects ──
 
   def needs do
+    rooms = Plane.Rooms.list()
+
     open =
       Repo.all(from t in Thread, where: t.state == "open", order_by: [asc: t.updated_at])
       |> Enum.map(fn t ->
@@ -387,7 +389,22 @@ defmodule Plane.Web.Wire do
         }
       end)
 
-    rooms = Plane.Rooms.list()
+    unwalled =
+      for r <- rooms,
+          d = Plane.Rooms.definition(r),
+          Plane.Shadow.walled?(d),
+          {:error, why} <- [Plane.Shadow.wall_check()] do
+        %{
+          id: "need_shadow_unwalled_" <> r.id,
+          kind: "shadow_unwalled",
+          thread_id: nil,
+          room_id: r.id,
+          place: nil,
+          sentence:
+            "Room #{r.title} is in shadow and cannot be walled: #{why}. It will not run until bwrap works.",
+          since: r.updated_at
+        }
+      end
 
     paused =
       for r <- rooms, r.paused, pause_code(r.pause_reason) == "three_failures" do
@@ -428,7 +445,7 @@ defmodule Plane.Web.Wire do
         }
       end
 
-    Enum.sort_by(open ++ paused ++ stale ++ secrets, & &1.since, {:asc, DateTime})
+    Enum.sort_by(open ++ unwalled ++ paused ++ stale ++ secrets, & &1.since, {:asc, DateTime})
   end
 
   def seats do
