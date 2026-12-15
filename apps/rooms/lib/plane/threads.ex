@@ -60,6 +60,24 @@ defmodule Plane.Threads do
   `skipped_overlap` thread instead of a run.
   """
   def open_slot(%Room{} = room, scheduled_for, trigger, missed \\ []) do
+    case shadow_problem(room) do
+      :ok -> do_open_slot(room, scheduled_for, trigger, missed)
+      {:error, why} -> {:error, {:shadow_unwalled, why}}
+    end
+  end
+
+  # A shadow room's walls are checked before it is given work; it is never opened unwalled.
+  defp shadow_problem(room) do
+    d = Definition.from_stored(room.definition || %{})
+
+    if Plane.Shadow.walled?(d) do
+      Plane.Shadow.wall_check()
+    else
+      :ok
+    end
+  end
+
+  defp do_open_slot(room, scheduled_for, trigger, missed) do
     overlap? = active?(room.id)
     agent? = room.kind == "agent"
 
